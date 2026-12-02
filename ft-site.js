@@ -27,7 +27,7 @@
     // Use the shield from the wordmark as the compact browser-tab icon.
     var favicon=document.querySelector('link[rel~="icon"]');
     if(!favicon){favicon=document.createElement("link");document.head.appendChild(favicon);}
-    favicon.rel="icon";favicon.type="image/svg+xml";favicon.href="static/ft-brand-mark.svg?v=20261203b";
+    favicon.rel="icon";favicon.type="image/svg+xml";favicon.href="static/ft-brand-mark.svg?v=20261203-rounded";
     var current=(page==="member"||page==="member-demo")?"member":page;
     var links=[
       ["home","index.html","nav.home"],
@@ -38,7 +38,7 @@
     var main=node("div",null,"ft-head-inner");
     var brand=node("a",null,"ft-brand");
     brand.href="index.html";brand.setAttribute("aria-label","FinTrust｜金融資訊風險查證系統");
-    var mark=node("img",null,"ft-brand-mark");mark.src="static/ft-brand-wordmark.svg?v=20261203b";mark.alt="";mark.width=174;mark.height=54;brand.appendChild(mark);
+    var mark=node("img",null,"ft-brand-mark");mark.src="static/ft-brand-wordmark.svg?v=20261203-rounded";mark.alt="";mark.width=174;mark.height=54;brand.appendChild(mark);
     main.appendChild(brand);
     var nav=node("nav",null,"ft-top-nav");
     nav.id="ft-top-nav";nav.setAttribute("aria-label",L("主要導覽","Primary navigation"));
