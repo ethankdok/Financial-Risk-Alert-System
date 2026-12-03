@@ -113,6 +113,7 @@ offline(){
   for f in ft-*.js; do node --check "$f"; done
   node tests/ft_frontend_route_smoke.cjs
   "$venv/bin/python" -m unittest discover -s tests -p 'test_managed_member_auth.py'
+  "$venv/bin/python" -m unittest discover -s tests -p 'test_live_query_export.py'
   "$venv/bin/python" -m unittest discover -s tests -p 'test_model_workbench.py'
   rm -rf "$venv"
 }
