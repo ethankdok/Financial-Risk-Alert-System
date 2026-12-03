@@ -332,6 +332,20 @@ def health():
     })
 
 
+@app.post("/api/financial/text-comparison")
+def compare_financial_text():
+    from text_comparison import compare_texts
+    if request.content_length and request.content_length>200000:
+        return jsonify({"success":False,"error":"文字過長"}),413
+    body=request.get_json(silent=True)
+    if not isinstance(body,dict):
+        return jsonify({"success":False,"error":"請提供兩份文字"}),400
+    try:
+        return jsonify({"success":True,"data":compare_texts(body.get("prior"),body.get("current"))})
+    except ValueError as exc:
+        return jsonify({"success":False,"error":str(exc)}),400
+
+
 @app.get("/api/research/annual-model-results/<ticker>/<int:year>")
 def annual_model_result(ticker: str, year: int):
     """Read-only published MOPS calculation output; not live ML inference."""
