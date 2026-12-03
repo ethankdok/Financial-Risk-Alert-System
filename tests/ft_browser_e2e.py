@@ -123,14 +123,17 @@ with sync_playwright() as pw:
         route.fulfill(json={"success":True,"data":{"id":job_id,"state":"ready","stage":"company","ticker":body["ticker"],"period":body["period"],"required_periods":[body["period"]],"index":0}})
     def live_advance(route):
         body=seen_live[-1]
-        route.fulfill(json={"success":True,"data":{"id":job_id,"state":"complete","stage":"complete","ticker":body["ticker"],"period":body["period"],"company":{"name":"CI fixture"},"required_periods":[body["period"]],"periods":[],"financial":{"period_basis":"TTM","basis":"TTM","beneish":{"M_Score":-2.5},"dechow":{"F_Score":None},"eight_features":[]},"news":{"status":"ok","articles":[]}}})
+        route.fulfill(json={"success":True,"data":{"id":job_id,"state":"complete","stage":"complete","ticker":body["ticker"],"period":body["period"],"report_type":body["report_type"],"company":{"name":"CI fixture"},"required_periods":[body["period"]],"periods":[],"financial":{"period_basis":"TTM","basis":"TTM","beneish":{"M_Score":-2.5},"dechow":{"F_Score":None},"eight_features":[]},"news":{"status":"ok","articles":[]}}})
     page.route("**/api/financial/live-query/jobs",live_create)
     page.route("**/api/financial/live-query/jobs/"+job_id+"/advance",live_advance)
+    expect(page.locator("#ft-report-type")).to_have_value("annual")
+    assert all(v.endswith("Q4") for v in page.locator("#ft-live-period-choice option").evaluate_all("(els)=>els.map(e=>e.value)"))
+    page.locator("#ft-report-type").select_option("quarter")
     page.locator("#ft-live-period-choice").select_option("2025Q3")
     page.locator("#ft-company-search").fill("1806")
     page.locator("#ft-live-query-run").click()
     expect(page.locator("#ft-live-query-report")).to_contain_text("CI fixture（1806）")
-    assert seen_live[-1]=={"ticker":"1806","period":"2025Q3"}, seen_live
+    assert seen_live[-1]=={"ticker":"1806","period":"2025Q3","report_type":"quarter"}, seen_live
     expect(page.locator("#ft-live-query-report")).to_contain_text("資料不足")
     expect(page.locator("#ft-live-query-report")).to_contain_text("-2.5")
     expect(page.locator("#ft-dual-model-risk")).to_contain_text("無法分類")
@@ -139,6 +142,13 @@ with sync_playwright() as pw:
     assert page.locator("#ft-live-query-report").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#ft-archived-financial").evaluate("(el)=>el.getBoundingClientRect().top")
     expect(page.locator("[data-ft-api-health]")).to_have_count(0)
     expect(page.locator("body")).not_to_contain_text("已取得後端資料")
+    page.locator("#ft-report-type").select_option("annual")
+    page.locator("#ft-live-period-choice").select_option("2025Q4")
+    page.locator("#ft-live-query-run").click()
+    expect(page.locator("#ft-processing-dialog")).to_be_hidden(timeout=35000)
+    assert seen_live[-1]=={"ticker":"1806","period":"2025Q4","report_type":"annual"}, seen_live
+    expect(page.locator("#ft-dual-model-risk .ft-model-classification")).to_have_count(1)
+    expect(page.locator("#ft-dual-model-risk")).to_contain_text("年報 Decision Tree")
     page.unroute("**/api/financial/live-query/jobs",live_create)
     page.unroute("**/api/financial/live-query/jobs/"+job_id+"/advance",live_advance)
     # Pending dialog with deliberately held synthetic worker response.
