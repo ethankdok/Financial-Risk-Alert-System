@@ -78,7 +78,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
   if(narrative&&window.FTNarrative?.renderFromCard)window.FTNarrative.renderFromCard(narrative,result.card,ticker);
  }catch(e){
   if(seq!==healthRequest)return;
-  if(signal?.aborted||e.name==="AbortError"){const confirmed=liveError?.backendCancelled;const msg=confirmed===true?t("已取消本次分析。","Analysis cancelled."):confirmed===false?t("取消請求已送出，正在停止分析。","Cancellation requested; stopping analysis."):t("已取消本次查詢。","Request cancelled.");container.textContent=msg;if(livePanel&&liveError)livePanel.textContent=msg;if(narrative)narrative.textContent=msg;return;}
+  if(signal?.aborted||e.name==="AbortError"){const confirmed=liveError?.backendCancelled;const msg=confirmed===true?t("已取消本次分析。","Analysis cancelled."):confirmed===false?t("已送出取消請求，尚未確認停止。","Cancellation requested; stop not confirmed."):t("已取消本次查詢。","Request cancelled.");container.textContent=msg;if(livePanel&&liveError)livePanel.textContent=msg;if(narrative)narrative.textContent=msg;return;}
   container.replaceChildren(el("p",t("目前無此公司的歷史營運指標或公告紀錄。","No historical operating metrics or disclosure records are available."),"ft-home-muted"));
   if(narrative){narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("目前無法取得這家公司的文字比較結果。","Text comparison is currently unavailable for this company."),"ft-home-muted"));window.FTNarrative?.officialCompare?.(narrative,ticker);}
  }finally{window.FTProcessing?.finish(processing);}
@@ -371,10 +371,11 @@ function downloadCSV(){
 function selectedCompany(record){
  company=record.ticker;
  const input=$("#ft-company-search");
- if(input)input.value=record.ticker+" "+record.name;
+ if(input)input.value=record.ticker+(record.name&&record.name!==record.ticker?" "+record.name:"");
  try{
    const url=new URL(location.href);
    url.searchParams.set("ticker",company);
+   const chosen=$("#ft-live-period-choice")?.value;if(chosen)url.searchParams.set("period",chosen);else url.searchParams.delete("period");
    history.replaceState(null,"",url);
  }catch(_){}
  if($("#ft-audit-ticker"))$("#ft-audit-ticker").value=company;
@@ -416,7 +417,15 @@ document.addEventListener("DOMContentLoaded",async()=>{
   const requested=new URLSearchParams(location.search).get("period");
   if(requested&&[...liveSelect.options].some(o=>o.value===requested))liveSelect.value=requested;
  }
- $("#ft-live-query-run")?.addEventListener("click",()=>renderLiveHealth(company,{live:true,period:liveSelect?.value||null}));
+ $("#ft-live-query-run")?.addEventListener("click",()=>{
+  const input=$("#ft-company-search"),raw=String(input?.value||"").trim();
+  const code=raw.match(/^([0-9]{4,6})(?:\s|$)/)?.[1];
+  const exact=window.FTCompanies?.findInText?.(raw);
+  const record=code?(window.FTCompanies?.get(code)||{ticker:code,name:code}):exact;
+  if(!record){input?.focus();const area=$("#ft-live-query-report");area?.replaceChildren(el("p",t("請輸入公司代號或選擇搜尋結果。","Enter a ticker or select a company."),"ft-status ft-error"));return;}
+  if(record.ticker!==company){selectedCompany(record);return;}
+  renderLiveHealth(company,{live:true,period:liveSelect?.value||null});
+ });
  try{
   const res=await fetch("ft-mops-data.json",{cache:"force-cache"});
   if(!res.ok)throw Error("HTTP "+res.status);
