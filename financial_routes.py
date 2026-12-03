@@ -68,6 +68,10 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         except FinTrustClientError as exc:
             return handle_error(exc)
 
+    @blueprint.get("/api/financial/live-query/health")
+    def live_query_health():
+        return job_proxy("GET", "/health", timeout=15.0)
+
     @blueprint.post("/api/financial/live-query/jobs")
     def start_live_query():
         body = request.get_json(silent=True)
