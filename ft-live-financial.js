@@ -129,6 +129,23 @@ function render(container,result,opts={}){
   sectionRules.appendChild(el("p",t("規則是財務趨勢篩檢，不代表財報造假。","These are financial screening rules, not proof of false reporting."),"ft-sheet-meta"));
   root.appendChild(sectionRules);
  }
+ const conferences=arr(card.investor_conferences);
+ const conferenceSection=section(t("法說會／法人說明會","Investor conferences / IR"));
+ if(conferences.length){
+  conferenceSection.appendChild(sheet([t("公告日期","Date"),t("法說會","Conference"),t("資料可用性","Evidence coverage")],conferences.slice(0,12).map(c=>[
+   c.conference_date||"—",c.title||"—",
+   c.document_extract_status==="text_extracted"||c.document_text_preview?t("已擷取部分文字","Partial text extracted"):
+   c.document_url?t("僅文件連結","Document link only"):t("僅索引資料","Metadata only")
+  ])));
+  for(const item of conferences.slice(0,6)){
+   const href=allowUrl(item.document_url||item.source_url);
+   if(!href)continue;
+   const a=el("a",(item.conference_date||t("日期未知","Undated"))+" · "+t("官方法說會","Official conference record"),"ft-inline-link");
+   a.href=href;a.target="_blank";a.rel="noopener noreferrer";conferenceSection.appendChild(a);
+  }
+  conferenceSection.appendChild(el("p",t("來源為已歸檔記錄；文件連結或文字摘要不代表圖表數值已經驗證。","Archived records; document links and extracted text do not mean chart values are verified."),"ft-sheet-meta"));
+ }else conferenceSection.appendChild(el("p",t("目前沒有已歸檔的法說會資料；不代表公司沒有舉辦活動。","No archived conference data; this does not mean none occurred."),"ft-sheet-meta"));
+ root.appendChild(conferenceSection);
  if(events.length){
   const eventsSection=section(t("官方重大訊息","Official material disclosures"));
   const table=sheet([t("日期","Date"),t("重大訊息","Announcement"),t("資料來源","Source")],events.slice(0,12).map(v=>[
@@ -137,6 +154,12 @@ function render(container,result,opts={}){
   const sources=[...new Set(events.map(ev=>allowUrl(ev.source_url||ev.official_url||"")).filter(Boolean))].slice(0,3);
   for(const href of sources){const a=el("a",t("查看交易所公開資訊","View exchange disclosure source"),"ft-inline-link");a.href=href;a.target="_blank";a.rel="noopener noreferrer";eventsSection.appendChild(a);}
   root.appendChild(eventsSection);
+ }
+ const sync=card.material_event_status;
+ if(sync&&typeof sync==="object"){
+  root.appendChild(el("p",t("重大訊息同步狀態：","Material disclosure sync: ")+(sync.message||sync.state||t("尚無紀錄","No sync record"))+(sync.last_checked_at?" · "+t("最後查詢：","Last checked: ")+String(sync.last_checked_at).slice(0,19):""),"ft-sheet-meta"));
+ }else if(!events.length){
+  root.appendChild(el("p",t("目前未取得重大訊息及同步狀態，不能據此認定近期沒有事件。","No disclosures or sync status were returned; this does not prove absence of events."),"ft-sheet-meta"));
  }
  const origin=arr(card.sources||analysis.sources);
  if(origin.length){

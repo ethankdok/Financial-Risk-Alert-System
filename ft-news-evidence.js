@@ -40,6 +40,30 @@ function render(container,payload,claim,claimResult){
   const tile=el("div",null,"ft-news-stat");
   tile.appendChild(el("strong",value));tile.appendChild(el("span",title));totals.appendChild(tile);
  }inventory.appendChild(totals);
+ const sync=card.material_event_status;
+ if(sync&&typeof sync==="object"){
+  inventory.appendChild(el("p",t("重大訊息同步：","Disclosure sync: ")+(sync.message||sync.state||t("尚未確認","Unverified"))+(sync.last_checked_at?" · "+t("最後查詢：","Last checked: ")+String(sync.last_checked_at).slice(0,19):""),"ft-sheet-meta"));
+ }
+ const conferences=arr(card.investor_conferences).slice(0,8);
+ if(conferences.length){
+  inventory.appendChild(el("h4",t("官方法說會／法人說明會","Official investor conferences")));
+  const list=el("div",null,"ft-news-events");
+  for(const record of conferences){
+   const row=el("div",null,"ft-news-event");
+   row.appendChild(el("time",record.conference_date||t("日期未登錄","Date unavailable"),"ft-sheet-meta"));
+   const main=el("div");
+   main.appendChild(el("strong",record.title||t("法說會資料","Investor conference")));
+   const extracted=record.document_extract_status==="text_extracted"||Boolean(record.document_text_preview);
+   const detail=extracted?t("已擷取部分文字；圖表仍需確認","Partial text extracted; charts not verified"):
+    record.document_url?t("僅有文件連結，尚未驗證全文","Document linked; full text not verified"):
+    t("僅有公告／索引資料","Metadata only");
+   main.appendChild(el("p",detail+" · "+(record.source_name||"MOPS"),"ft-sheet-meta"));
+   const link=source(record.document_url||record.source_url,t("查看官方文件或公告","Official document / listing"));
+   if(link)main.appendChild(link);
+   row.appendChild(main);list.appendChild(row);
+  }
+  inventory.appendChild(list);
+ }else inventory.appendChild(el("p",t("目前沒有已歸檔的法說會記錄；不代表公司沒有舉行法說會。","No archived conference records; this does not imply none occurred."),"ft-sheet-meta"));
  const events=arr(payload.events).slice(0,8);
  if(events.length){
   inventory.appendChild(el("h4",t("近期官方重大訊息","Recent official material disclosures")));
@@ -52,6 +76,7 @@ function render(container,payload,claim,claimResult){
    row.appendChild(main);list.appendChild(row);
   }inventory.appendChild(list);
  }
+ if(!events.length)inventory.appendChild(el("p",t("目前沒有已歸檔的重大訊息；需依同步狀態判斷資料是否完整。","No archived disclosures; check sync status before interpreting absence of records."),"ft-sheet-meta"));
  const claims=arr(card.disclosure_claims);
  if(claims.length){
   const details=el("details");details.className="ft-news-claim-details";
