@@ -19,6 +19,16 @@ class CofactsScreeningTests(unittest.TestCase):
         self.assertAlmostEqual(c.score_text("股票股票", model), expected)
         self.assertIsNone(c.score_text("完全沒有詞", model))
 
+    def test_explanation_matches_input_and_signed_contribution(self):
+        model = {"terms": {"股票": [2.0, 0.7], "票股": [1.0, -0.2]}, "intercept": 0.1}
+        score, evidence = c.score_with_evidence("股票股票", model)
+        self.assertAlmostEqual(score, c.score_text("股票股票", model))
+        self.assertAlmostEqual(sum(x["contribution"] for x in evidence), score - 0.1, places=7)
+        self.assertEqual({x["direction"] for x in evidence}, {"rumor_like", "non_rumor_like"})
+        for x in evidence:
+            self.assertIn(x["term"], x["normalized_excerpt"])
+            self.assertIn(x["term"], "股票股票")
+
     def test_missing_model_is_not_negative(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {"FINTRUST_COFACTS_MODEL_PATH": str(Path(tmp)/"absent.gz")}):
             c.load_model.cache_clear()
