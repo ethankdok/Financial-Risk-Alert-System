@@ -21,6 +21,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from functools import lru_cache
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -41,6 +42,7 @@ _local_gate = {"active": {}, "starts": []}
 class JobInput(BaseModel):
     ticker: str = Field(pattern=r"^\d{4,6}$")
     period: str | None = Field(default=None, pattern=r"^20\d{2}Q[1-4]$")
+    report_type: Literal["annual","quarter"] = "quarter"
 
 
 def now():
@@ -64,7 +66,7 @@ def period_index(period):
     year, q = period.split("Q")
     return int(year)*4+int(q)-1
 
-def required_periods(period):
+def required_periods(period, report_type="quarter"):
     n = period_index(period)
     needed = set()
     for k in (n,n-4,n-8):
@@ -72,16 +74,20 @@ def required_periods(period):
         if k%4 != 3:
             needed.update((k-4,k-(k%4+1)))
     # Quarter model needs preceding YTD for the selected quarter, including Q4.
-    if n%4: needed.add(n-1)
+    if report_type == "quarter" and n%4: needed.add(n-1)
     # Latest target first; no downloading dates after the requested period.
     return [f"{k//4}Q{k%4+1}" for k in sorted(needed,reverse=True)]
 
 def new_job(data):
-    period = data.period or latest_period()
+    latest = latest_period()
+    latest_annual = latest if latest.endswith('Q4') else str(int(latest[:4])-1)+'Q4'
+    period = data.period or (latest_annual if data.report_type == 'annual' else latest)
+    if data.report_type == 'annual' and not period.endswith('Q4'):
+        raise HTTPException(400, '年報分析僅接受年度 Q4 財報')
     if period < "2019Q1" or period > latest_period():
         raise HTTPException(400, "指定期間尚未到申報期限或超出支援範圍")
     return {"id": secrets.token_hex(24), "ticker": data.ticker,
-            "period": period, "required_periods": required_periods(period),
+            "period": period, "report_type": data.report_type, "required_periods": required_periods(period, data.report_type),
             "state": "ready", "stage": "company", "index": 0, "periods": [],
             "created_at": now(), "expires_at": datetime.now(timezone.utc) + timedelta(seconds=TTL_SECONDS),
             "expires_epoch": now() + TTL_SECONDS, "lease_until": 0, "cancel_requested": False}
@@ -222,7 +228,7 @@ def worker_data(job):
         prior=str(int(job["period"][:4])-1)+job["period"][4:]
         return {"company":job["company"],"period":period,"include_model_text":period in {job["period"],prior}}
     if stage in {"calculate","model"}:
-        return {"company": job["company"], "period": job["period"], "periods": job["periods"]}
+        return {"company": job["company"], "period": job["period"], "periods": job["periods"], "report_type":job.get("report_type","quarter")}
     if stage == "news":
         return {"company": job["company"]}
     if stage == "screen":
@@ -371,10 +377,12 @@ async def raw_model_prediction(request: Request):
 
 
 @router.get("/model/company/{ticker}/{period}")
-async def archived_company_prediction(ticker:str,period:str):
+async def archived_company_prediction(ticker:str,period:str,report_type:Literal["annual","quarter"]|None=None):
     if not re.fullmatch(r"\d{4}",ticker) or not re.fullmatch(r"20\d{2}Q[1-4]",period):raise HTTPException(400,"Invalid company or period")
     from app.services.dual_model import company_models
-    return {"risk_models":await asyncio.to_thread(company_models,ticker,period)}
+    if report_type=="annual" and not period.endswith("Q4"):
+        raise HTTPException(400,"年報分析僅接受年度 Q4 財報")
+    return {"risk_models":await asyncio.to_thread(company_models,ticker,period,(),report_type)}
 
 
 @router.post("/jobs")
