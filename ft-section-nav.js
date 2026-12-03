@@ -5,7 +5,8 @@ document.addEventListener("DOMContentLoaded",()=>{
  const main=document.querySelector(".ft-section-layout"),content=document.querySelector("#ft-section-content"),links=document.querySelector("#ft-section-links"),side=document.querySelector(".ft-section-sidebar");
  if(!main||!content||!links||!side)return;
  let items=[],scheduled=0,refreshNeeded=true,active=null,lock=null,lockUntil=0;
- const offset=()=>Math.ceil(document.querySelector(".ft-header")?.getBoundingClientRect().height||76)+14+(matchMedia("(max-width: 820px)").matches?side.getBoundingClientRect().height:0);
+ const headerHeight=()=>Math.ceil(document.querySelector(".ft-header")?.getBoundingClientRect().height||76);
+ const offset=()=>headerHeight()+14+(matchMedia("(max-width: 820px)").matches?side.getBoundingClientRect().height:0);
  const visible=e=>!e.hidden&&!e.closest("[hidden]")&&e.getClientRects().length>0&&!e.closest("details:not([open]) > :not(summary)");
  function refresh(){
   const english=window.FTLocale?.language?.()==="en";
@@ -20,7 +21,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   }
  }
  function update(){
-  scheduled=0;main.style.setProperty("--ft-section-offset",offset()+"px");
+  scheduled=0;main.style.setProperty("--ft-header-offset",(headerHeight()+8)+"px");main.style.setProperty("--ft-section-offset",offset()+"px");
   if(refreshNeeded){refreshNeeded=false;refresh();}
   const line=offset()+18;
   let selected=items[0];
