@@ -132,7 +132,7 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
             job=enrich_job(job)
             from live_query_export import build_workbook
             return send_file(build_workbook(job), as_attachment=True,
-                download_name=f'{job["ticker"]}_{job["period"]}_FinTrust.xlsx',
+                download_name=f'{job["ticker"]}_{job["period"]}_{job.get("report_type","report")}_FinTrust.xlsx',
                 mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",max_age=0)
         except FinTrustClientError as exc:
             return handle_error(exc)
