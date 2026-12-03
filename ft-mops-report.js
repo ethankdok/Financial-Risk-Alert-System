@@ -41,7 +41,7 @@ const dechow=[
 let database=null,company="6505",year="2025",tab="financial";
 
 let healthRequest=0;
-async function renderLiveHealth(ticker,{live=false,period=null}={}){
+async function renderLiveHealth(ticker,{live=false,period=null,reportType=$("#ft-report-type")?.value||"annual"}={}){
  const container=$("#ft-live-dashboard");if(!container)return;
  const seq=++healthRequest;
  const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
@@ -59,7 +59,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
   if(live&&livePanel&&window.FTLiveQuery){
    livePanel.appendChild(el("p",t("正在建立即時財報分析任務…","Starting on-demand financial analysis…"),"ft-sheet-meta"));
    try{
-    const job=await window.FTLiveQuery.run(ticker,{period,signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
+    const job=await window.FTLiveQuery.run(ticker,{period,reportType,signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
     if(seq!==healthRequest||signal?.aborted)return;
     window.FTLiveQuery.render(livePanel,job,{externalTarget:currentEvidence});liveJob=job;
    }catch(e){
@@ -71,15 +71,15 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
     if(seq!==healthRequest||signal?.aborted)return;
     livePanel.appendChild(el("p",t(archived?"本次即時查詢未完成，以下提供該公司可用的歷史分析。":"本次即時查詢未完成",archived?"Live query did not complete; available historical analysis follows.":"Live query did not complete"),"ft-home-muted"));
     const retry=el("button",t("重新執行即時分析","Retry live analysis"),"ft-btn");
-    retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true,period}));livePanel.appendChild(retry);
+    retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true,period,reportType}));livePanel.appendChild(retry);
    }
   }
   if(seq!==healthRequest||signal?.aborted)return;
   if(!liveJob&&window.FTLiveQuery?.archivedModels&&livePanel){
-   const modelPeriod=period||year+"Q4";
-   const models=await window.FTLiveQuery.archivedModels(ticker,modelPeriod,signal).catch(()=>[]);
+   const modelPeriod=period||$("#ft-live-period-choice")?.value||year+"Q4";
+   const models=await window.FTLiveQuery.archivedModels(ticker,modelPeriod,signal,reportType).catch(()=>[]);
    if(seq!==healthRequest||signal?.aborted)return;
-   livePanel.replaceChildren();window.FTLiveQuery.renderModels(livePanel,models,modelPeriod);livePanel.hidden=false;
+   livePanel.replaceChildren();window.FTLiveQuery.renderModels(livePanel,models,modelPeriod,reportType);livePanel.hidden=false;
   }
   window.FTProcessing?.update(t("正在整理官方公告與財務證據…","Reviewing official disclosures and financial evidence…"),processing);
   const result=archivedResult||await window.FTLiveFinancial.load(ticker,{signal});
@@ -371,7 +371,7 @@ function downloadCSV(){
  const blob=new Blob(["\ufeff"+rows.join("\r\n")],{type:"text/csv;charset=utf-8"});
  const a=document.createElement("a");const url=URL.createObjectURL(blob);a.href=url;a.download=company+"_"+year+"_"+tab+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),300);
 }
-function selectedCompany(record){
+function selectedCompany(record,{run=false}={}){
  company=record.ticker;
  const input=$("#ft-company-search");
  if(input)input.value=record.ticker+(record.name&&record.name!==record.ticker?" "+record.name:"");
@@ -379,11 +379,12 @@ function selectedCompany(record){
    const url=new URL(location.href);
    url.searchParams.set("ticker",company);
    const chosen=$("#ft-live-period-choice")?.value;if(chosen)url.searchParams.set("period",chosen);else url.searchParams.delete("period");
+   url.searchParams.set("report_type",$("#ft-report-type")?.value||"annual");
    history.replaceState(null,"",url);
  }catch(_){}
  if($("#ft-audit-ticker"))$("#ft-audit-ticker").value=company;
  window.FTCompanies?.addRecent(record);
- fillYears();render();renderLiveHealth(company,{live:true,period:$("#ft-live-period-choice")?.value||null});
+ fillYears();render();renderLiveHealth(company,{live:run,period:$("#ft-live-period-choice")?.value||null,reportType:$("#ft-report-type")?.value||"annual"});
 }
 function fillCompanies(){
  const industry=$("#ft-industry"),input=$("#ft-company-search"),list=$("#ft-company-suggestions");
@@ -412,22 +413,34 @@ function fillYears(){
 }
 document.addEventListener("DOMContentLoaded",async()=>{
  if(!$("#ft-sheet-report"))return;
- const liveSelect=$("#ft-live-period-choice");
- if(liveSelect){
-  const d=new Date(Date.now()+8*3600000),m=d.getUTCMonth()+1,day=d.getUTCDate(),y=d.getUTCFullYear();
+ const liveSelect=$("#ft-live-period-choice"),reportSelect=$("#ft-report-type"),initial=new URLSearchParams(location.search);
+ const requested=initial.get("period"),requestedKind=initial.get("report_type");
+ if(reportSelect)reportSelect.value=["annual","quarter"].includes(requestedKind)?requestedKind:requested&&!requested.endsWith("Q4")?"quarter":"annual";
+ function fillPeriods(preferred){
+  if(!liveSelect)return;
+  const kind=reportSelect?.value||"annual",d=new Date(Date.now()+8*3600000),m=d.getUTCMonth()+1,day=d.getUTCDate(),y=d.getUTCFullYear();
   const md=m*100+day,latest=md>=1114?y*4+2:md>=814?y*4+1:md>=515?y*4:md>=331?(y-1)*4+3:(y-1)*4+2;
-  for(let n=latest;n>=2019*4;n--){const p=Math.floor(n/4)+"Q"+(n%4+1),opt=el("option",p);opt.value=p;liveSelect.appendChild(opt);}
-  const requested=new URLSearchParams(location.search).get("period");
-  if(requested&&[...liveSelect.options].some(o=>o.value===requested))liveSelect.value=requested;
+  liveSelect.replaceChildren();
+  for(let n=latest;n>=2019*4;n--){
+   if(kind==="annual"&&n%4!==3)continue;
+   const p=Math.floor(n/4)+"Q"+(n%4+1),opt=el("option",kind==="annual"?Math.floor(n/4)+t(" 年度"," FY"):p);opt.value=p;liveSelect.appendChild(opt);
+  }
+  if(preferred&&[...liveSelect.options].some(o=>o.value===preferred))liveSelect.value=preferred;
  }
+ fillPeriods(requested|| (initial.get("year")?initial.get("year")+"Q4":null));
+ function markSelection(){
+  const area=$("#ft-live-query-report");if(!area)return;
+  area.hidden=false;area.replaceChildren(el("p",t("已選擇財報類型與期間，點選即時分析開始。","Report and period selected. Run analysis to continue."),"ft-sheet-meta"));
+ }
+ reportSelect?.addEventListener("change",()=>{const previous=liveSelect?.value;fillPeriods(previous);markSelection();});
+ liveSelect?.addEventListener("change",markSelection);
  $("#ft-live-query-run")?.addEventListener("click",()=>{
   const input=$("#ft-company-search"),raw=String(input?.value||"").trim();
   const code=raw.match(/^([0-9]{4,6})(?:\s|$)/)?.[1];
   const exact=window.FTCompanies?.findInText?.(raw);
   const record=code?(window.FTCompanies?.get(code)||{ticker:code,name:code}):exact;
   if(!record){input?.focus();const area=$("#ft-live-query-report");if(area)area.hidden=false;area?.replaceChildren(el("p",t("請輸入公司代號或選擇搜尋結果。","Enter a ticker or select a company."),"ft-status ft-error"));return;}
-  if(record.ticker!==company){selectedCompany(record);return;}
-  renderLiveHealth(company,{live:true,period:liveSelect?.value||null});
+  selectedCompany(record,{run:true});
  });
  try{
   try{const res=await fetch("ft-mops-data.json",{cache:"force-cache"});if(!res.ok)throw Error("HTTP "+res.status);database=await res.json();}catch(_){database={industries:{}};}
@@ -445,7 +458,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   window.FTCompanies?.load();
   fillCompanies();fillYears();
   $("#ft-year").addEventListener("change",e=>{year=e.target.value;render();});
-  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted)&&(params.get("period")||(!requestedYear&&!requestedModel&&params.get("view")!=="history"))),period:liveSelect?.value||null});
+  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted)&&params.get("period")&&["annual","quarter"].includes(params.get("report_type"))&&params.get("view")!=="history"),period:liveSelect?.value||null,reportType:reportSelect?.value||"annual"});
  }catch(e){$("#ft-sheet-report").textContent=t("財報快照載入失敗，請重新整理頁面。","Unable to load financial snapshot.");}
 });
 })();
