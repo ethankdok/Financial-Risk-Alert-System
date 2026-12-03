@@ -117,6 +117,12 @@ def infer_features(payload,source):
     if observed<3:
         return {**base,"status":"unavailable","reason":"insufficient_measured_features"}
     result=core()(payload)
+    from app.services.dual_model_explanation import explain_model
+    try:
+        result["explanation"]=explain_model(kind,features,result["prediction"])
+    except (ValueError,TypeError,KeyError,AttributeError):
+        # Classification remains valid even when optional explanation cannot be computed.
+        result["explanation"]={"method":"unavailable"}
     return {**result,**base,"imputed_features":[k for k,v in features.items() if v is None]}
 
 
