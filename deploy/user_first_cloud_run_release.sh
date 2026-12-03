@@ -88,11 +88,14 @@ with urlopen(sys.argv[1]+"/api/financial/live-query/health", timeout=30) as resp
     readiness = json.load(response)["data"]
     assert readiness["cases_runtime"] and readiness["cofacts_runtime"] and readiness["dual_runtime"], readiness
 print("PASS FastAPI original Cases, Cofacts and dual model artifact readiness")
-with urlopen(sys.argv[1]+"/api/financial/python/v1/company/8927/2025Q4",timeout=30) as response:
-    dual=json.load(response)["data"]["risk_models"]
-assert len(dual)==2 and all(m["status"]=="ok" and m["prediction"] in ("Y","N") for m in dual),dual
-assert {m["explanation"]["method"] for m in dual}=={"decision_tree_path","svm_grade_sensitivity"},dual
-assert all(len(m["explanation"]["effective_grades"])==m["feature_count"] for m in dual),dual
+for kind, method in (("annual","decision_tree_path"),("quarter","svm_grade_sensitivity")):
+    with urlopen(sys.argv[1]+"/api/financial/python/v1/company/8927/2025Q4?report_type="+kind,timeout=30) as response:
+        models=json.load(response)["data"]["risk_models"]
+    assert len(models)==1 and models[0]["report_type"]==kind,models
+    model=models[0]
+    assert model["status"]=="ok" and model["prediction"] in ("Y","N"),model
+    assert model["explanation"]["method"]==method,model
+    assert len(model["explanation"]["effective_grades"])==model["feature_count"],model
 print("PASS annual and quarterly actual saved Python pipelines")
 job = job_api("", {"ticker":"2330"})
 try:
