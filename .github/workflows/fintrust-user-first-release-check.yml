@@ -81,7 +81,7 @@ jobs:
           code, data = get(web, "/api/financial/live-query/jobs", {"ticker":"1806","period":"2025Q3"})
           assert code == 200 and data["data"]["state"] == "ready", data
           job = data["data"]
-          assert len(job["required_periods"]) == 7
+          assert len(job["required_periods"]) == 8 and "2025Q2" in job["required_periods"]
           path = "/api/financial/live-query/jobs/" + job["id"]
           code, data = get(web, path)
           assert code == 200 and data["data"]["period"] == "2025Q3", data
