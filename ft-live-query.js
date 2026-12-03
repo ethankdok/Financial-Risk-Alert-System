@@ -92,16 +92,17 @@ function render(target,j){
  const overview=el("div",null,"ft-fin-risk-overall "+(flagged?"alert":"neutral"));
  const title=computable.length<2?t("資料不足｜未完成雙模型判斷","Incomplete dual-model assessment"):flagged===2?t("雙模型警示｜優先查核","Dual-model alert | Priority review"):flagged===1?t("單模型警示｜加強查核","Single-model alert | Further review"):t("雙模型未超標","Neither model exceeds cutoff");
  overview.append(el("div",title,"ft-fin-risk-level"),el("strong",flagged+" / "+computable.length),el("span",t("超標／可計算模型（共 2 組）","Flagged / computable models (2 total)"),"ft-sheet-meta"));
- root.appendChild(overview);
+ if(computable.length)root.appendChild(overview);
  const scoreRow=el("div",null,"ft-result-cards ft-current-model-cards");
  for(const [name,model,field,cut] of [["Beneish M-Score",financial.beneish||{},"M_Score",-1.78],["Dechow F-Score",financial.dechow||{},"F_Score",1]]){
   const card=el("section",null,"ft-mini-card");card.append(el("h3",name),el("strong",fmt(model[field])),el("p",t("篩檢門檻：","Screening cutoff: ")+cut,"ft-sheet-meta"),el("p",model[field]==null?t("所需指標不完整","Required indicators incomplete"):Number(model[field])>cut?t("高於篩檢門檻","Above screening cutoff"):t("未高於篩檢門檻","Not above screening cutoff"),"ft-sheet-meta"));
   const details=el("details",null,"ft-method-details");details.appendChild(el("summary",t("查看各指標","View components")));
   details.appendChild(table([t("指標","Metric"),t("數值","Value")],Object.entries(model).map(([k,v])=>[k,fmt(v)])));card.appendChild(details);scoreRow.appendChild(card);
  }
- root.appendChild(scoreRow);
+ if(computable.length)root.appendChild(scoreRow);
  const historical=j.historical_financial?.scores||[];
- if(computable.length<2&&historical.length){const h=el("section",null,"ft-live-section");h.appendChild(el("h3",t("歷史財報異常分數","Historical financial anomaly scores")));h.appendChild(table([t("財報期間","Reporting period"),"M-Score","F-Score"],historical.map(r=>[r.period,fmt(r.m_score),fmt(r.f_score)])));root.appendChild(h);}
+ if(computable.length<2&&historical.length){const h=el("section",null,"ft-live-section");const latest=[...historical].reverse().find(r=>r.m_score!=null||r.f_score!=null);h.appendChild(el("h3",t("歷史財報異常分數","Historical financial anomaly scores")));if(latest){h.appendChild(el("p",latest.period+" · MOPS","ft-sheet-meta"));const cards=el("div",null,"ft-result-cards ft-current-model-cards");for(const [label,v,cut] of [["Beneish M-Score",latest.m_score,-1.78],["Dechow F-Score",latest.f_score,1]]){const c=el("section",null,"ft-mini-card");c.append(el("h3",label),el("strong",fmt(v)),el("p",t("篩檢門檻：","Screening cutoff: ")+cut,"ft-sheet-meta"));cards.appendChild(c);}h.appendChild(cards);}h.appendChild(table([t("財報期間","Reporting period"),"M-Score","F-Score"],historical.map(r=>[r.period,fmt(r.m_score),fmt(r.f_score)])));root.appendChild(h);}
+ if(!computable.length&&!historical.length)root.appendChild(el("p",t("本次未能計算財務異常分數。","Financial anomaly scores could not be calculated."),"ft-sheet-meta"));
  const actions=el("div",null,"ft-snapshot-actions");
  const feedback=el("p",null,"ft-sheet-meta");feedback.setAttribute("role","status");
  const excel=el("a",t("下載 Excel 分析報告","Download Excel report"),"ft-btn ft-btn-primary");excel.href=base+"/"+encodeURIComponent(j.id)+"/excel";actions.appendChild(excel);
@@ -109,9 +110,8 @@ function render(target,j){
  memberAction(t("儲存分析摘要","Save analysis summary"),"/api/member/analysis-history",{job_id:j.id},t("已儲存至我的分析紀錄。","Saved to My analyses."));
  memberAction(t("追蹤公司","Follow company"),"/api/member/watchlist",{ticker:j.ticker,alert_enabled:true},t("已加入追蹤公司。","Added to watchlist."));
  root.append(actions,feedback);
- root.appendChild(el("h3",t("八大財務面向","Eight financial dimensions")));
  const features=Array.isArray(financial.eight_features)?financial.eight_features:[];
- root.appendChild(table([t("面向／指標","Dimension / metric"),j.period,t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,fmt(f.value),f.unit])));
+ if(features.some(f=>f.value!==null&&f.value!==undefined)){root.appendChild(el("h3",t("八大財務面向","Eight financial dimensions")));root.appendChild(table([t("面向／指標","Dimension / metric"),j.period,t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,fmt(f.value),f.unit])));}
  const info=el("details",null,"ft-method-details");info.appendChild(el("summary",t("指標計算公式與財報來源","Financial formulas and filing sources")));for(const f of features)info.appendChild(el("p",f.label+"："+f.formula,"ft-sheet-meta"));
  info.appendChild(table([t("申報期間","Period"),t("取得狀態","Status"),"SHA-256"],required.map(per=>{const p=periods.find(x=>x.period===per);return [per,statusLabels[p?.status]||"—",p?.sha||"—"];})));
  const sources=el("div",null,"ft-snapshot-actions");for(const p of periods){if(p.source_url)sources.appendChild(sourceLink(p.source_url,p.period+" MOPS"));}info.appendChild(sources);
