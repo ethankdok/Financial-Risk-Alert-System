@@ -20,7 +20,7 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
     """
 
     import json
-    from flask import Blueprint, Response, request
+    from flask import Blueprint, Response, request, send_file
 
     blueprint = Blueprint("financial_proxy", __name__)
     protect_admin = admin_required or (lambda fn: fn)
@@ -100,6 +100,21 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         if not valid_live_id(job_id):
             return to_response({"success": False, "error": "Unknown job"}, 404)
         return job_proxy("POST", "/jobs/" + job_id + "/cancel", timeout=12.0)
+
+    @blueprint.get("/api/financial/live-query/jobs/<job_id>/excel")
+    def export_live_query(job_id):
+        if not valid_live_id(job_id):
+            return to_response({"success":False,"error":"Unknown job"},404)
+        try:
+            job = get_client().request("GET","/api/v1/financial/live-query/jobs/"+job_id)
+            if job.get("state") != "complete":
+                return to_response({"success":False,"error":"分析尚未完成"},409)
+            from live_query_export import build_workbook
+            return send_file(build_workbook(job), as_attachment=True,
+                download_name=f'{job["ticker"]}_{job["period"]}_FinTrust.xlsx',
+                mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",max_age=0)
+        except FinTrustClientError as exc:
+            return handle_error(exc)
 
     @blueprint.get("/api/financial/health")
     def health():
