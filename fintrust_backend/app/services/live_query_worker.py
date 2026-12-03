@@ -360,7 +360,7 @@ async def run(stage, data):
         return calculate_stage(data)
     if stage == "model":
         from app.services.dual_model import company_models
-        return company_models(data["company"]["ticker"],data["period"],data["periods"])
+        return company_models(data["company"]["ticker"],data["period"],data["periods"],data["report_type"])
     if stage == "news":
         return await news_stage(data)
     if stage == "screen":
