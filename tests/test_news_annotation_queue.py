@@ -64,6 +64,11 @@ class NewsQueueTests(unittest.TestCase):
             self.assertEqual(manifest["output_count"],3)
             self.assertEqual(manifest["input_sha256"].keys(), {x.name for x in paths})
             self.assertTrue((root/"candidates.manifest.json").exists())
+            with open_csv(root/"candidates_blind.csv") as r:
+                blind=list(r)
+            self.assertEqual(len(blind),3)
+            self.assertEqual(set(blind[0]), {"sample_id", "document_id", "original_text", "article_created_at"})
+            self.assertNotIn("source_reply_type", blind[0])
             make_queue(*paths,root/"candidates_again.csv",limit=20)
             with open_csv(root/"candidates_again.csv") as r:
                 self.assertEqual(rows,list(r))
@@ -97,6 +102,9 @@ class NewsQueueTests(unittest.TestCase):
             result=reconcile(queue,reviews,accepted,unresolved)
             self.assertEqual(result["reviewed_with_consensus"],2)
             self.assertEqual(result["unresolved"],1)
+            reliability=result["inter_annotator_reliability"]
+            self.assertEqual(reliability["investment_inducement"]["pair_count"],3)
+            self.assertGreaterEqual(reliability["unverified_claim_cues"]["agreement"],0)
             with open_csv(accepted) as r:
                 labels=list(r)
             self.assertTrue(all(r["label_source"]=="human_verified" for r in labels))
