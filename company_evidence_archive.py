@@ -96,6 +96,12 @@ def historical_card(ticker):
             card[k]=[{**r,"source_url":official["source_url"],"source_name":"臺灣證券交易所",
                 "status":"archived","document_extract_status":"metadata_only","source_scope":"歷史公告索引"}
                 for r in official[k]]
+    if len(card["investor_conferences"])>=2:
+        from text_comparison import compare_texts
+        prior,current=sorted(card["investor_conferences"],key=lambda r:r["conference_date"])[-2:]
+        texts=[r["title"]+"。"+r["text"] for r in (prior,current)]
+        card["announcement_comparison"]={**compare_texts(*texts),"periods":[prior["conference_date"],current["conference_date"]],
+            "texts":texts,"sources":[prior.get("reference_url"),current.get("reference_url")],"scope":"兩場法說會公告摘要比較"}
     return card
 
 
