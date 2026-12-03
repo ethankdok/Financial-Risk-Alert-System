@@ -46,9 +46,11 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
  const seq=++healthRequest;
  const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
  const signal=window.FTProcessing?.signal(processing);
- const livePanel=$("#ft-live-query-report");
+ const livePanel=$("#ft-live-query-report"),external=$("#ft-external-evidence"),currentEvidence=$("#ft-external-current"),historicEvidence=$("#ft-external-historical");
+ if(external)external.open=false;
+ currentEvidence?.replaceChildren();historicEvidence?.replaceChildren();
  if(livePanel){livePanel.replaceChildren();if(!live){const prompt=el("section",null,"ft-panel ft-current-risk-intro");prompt.append(el("h2",t("財報風險總覽","Financial risk overview")),el("p",t("選擇公司與財報季度，即可查看該期間的異常分數及財經新聞。","Choose a company and quarter to review financial scores and related news."),"ft-sheet-meta"));livePanel.appendChild(prompt);}}
- let liveError=null,renderedJob=false,archivedResult=null;
+ let liveError=null,renderedJob=false,archivedResult=null,liveJob=null;
  const narrative=$("#ft-narrative-health");
  if(narrative) narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("正在讀取此公司的文字資料…","Loading text evidence for this company…"),"ft-home-muted"));
  container.replaceChildren(el("p",t("正在讀取企業營運指標…","Retrieving company financial indicators…"),"ft-sheet-meta"));
@@ -59,7 +61,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
    try{
     const job=await window.FTLiveQuery.run(ticker,{period,signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
     if(seq!==healthRequest||signal?.aborted)return;
-    window.FTLiveQuery.render(livePanel,job);renderedJob=true;
+    window.FTLiveQuery.render(livePanel,job,{externalTarget:currentEvidence});renderedJob=true;liveJob=job;
    }catch(e){
     liveError=e;
     if(seq!==healthRequest)return;
@@ -67,7 +69,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
     livePanel.replaceChildren();
     const archived=await window.FTLiveFinancial.load(ticker,{signal}).catch(()=>null);archivedResult=archived;
     if(seq!==healthRequest||signal?.aborted)return;
-    if(archived)window.FTLiveFinancial.render(livePanel,archived);
+    if(archived)window.FTLiveFinancial.render(livePanel,archived,{externalTarget:historicEvidence});
     else livePanel.appendChild(el("p",t("本次即時查詢未完成","Live query did not complete"),"ft-home-muted"));
     const retry=el("button",t("重新執行即時分析","Retry live analysis"),"ft-btn");
     retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true,period}));livePanel.appendChild(retry);
@@ -78,7 +80,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
   const result=archivedResult||await window.FTLiveFinancial.load(ticker,{signal});
   if(seq!==healthRequest||signal?.aborted)return;
   window.FTProcessing?.update(t("正在呈現財務與文字分析結果…","Rendering financial and text results…"),processing);
-  if(archivedResult){container.replaceChildren();container.hidden=true;}else window.FTLiveFinancial.render(container,result,{includeNews:!renderedJob});
+  if(archivedResult){container.replaceChildren();container.hidden=true;}else window.FTLiveFinancial.render(container,result,{externalTarget:historicEvidence,includeNews:!liveJob?.news?.articles?.length,includeConferences:!liveJob?.conferences?.items?.length,includeDisclosures:!liveJob?.disclosures?.items?.length});
   if(narrative&&window.FTNarrative?.renderFromCard)window.FTNarrative.renderFromCard(narrative,result.card,ticker);
  }catch(e){
   if(seq!==healthRequest)return;
@@ -297,7 +299,7 @@ function riskDial(rec,industry){
 
 function renderRiskDashboard(co,rec,prev,industry){
  const root=el("section",null,"ft-fin-risk-dashboard");root.id="ft-fin-risk-dashboard";
- root.appendChild(el("h2",t("歷史財報風險總覽","Historical financial risk overview")));
+ root.appendChild(el("h2",t("歷史財報風險總覽","Historical financial risk overview")+"｜"+(co.short||co.name||company)+" · "+year+" Q4"));
  const available=riskModels.filter(m=>riskValue(rec,m)!=null);
  const flagged=available.filter(m=>riskValue(rec,m)>m.cut).length;
  const overall=el("div",null,"ft-fin-risk-overall");
@@ -313,7 +315,7 @@ function renderRiskDashboard(co,rec,prev,industry){
   const btn=el("button",t("查看模型指標與公式","Inspect model indicators"),"ft-btn");btn.type="button";btn.addEventListener("click",()=>jumpModel(rec,m));box.appendChild(btn);stats.appendChild(box);
  });root.appendChild(stats);
  const trends=el("div",null,"ft-fin-risk-grid");riskModels.forEach(m=>trends.appendChild(trendChart(co,m)));root.appendChild(trends);
- const exp=el("div",null,"ft-fin-risk-grid");riskModels.forEach(m=>exp.appendChild(contributionPanel(rec,prev,m)));root.appendChild(exp);
+ const exp=el("section",null,"ft-historical-feature-section");exp.id="ft-historical-features";exp.dataset.ftSection="歷年特徵風險貢獻";exp.dataset.ftSectionEn="Historical feature contributions";exp.appendChild(el("h3",t("模型特徵風險貢獻","Model feature contributions")));const expGrid=el("div",null,"ft-fin-risk-grid");riskModels.forEach(m=>expGrid.appendChild(contributionPanel(rec,prev,m)));exp.appendChild(expGrid);root.appendChild(exp);
  root.appendChild(el("p",t("整體判斷依兩組模型原始門檻，不另行估計舞弊機率。","Overall assessment uses the original model cutoffs, not an estimated fraud probability."),"ft-sheet-meta"));
  return root;
 }
@@ -321,7 +323,8 @@ function renderRiskDashboard(co,rec,prev,industry){
 function render(){
  const root=$("#ft-sheet-report");if(!database||!root)return;
  const data=Object.entries(database.industries).find(([,v])=>v[company]);
- const status=$("#ft-company-data-status");
+ const status=$("#ft-company-data-status"),dash=$("#ft-history-dashboard"),dashSection=$("#ft-historical-risk");
+ if(dash)dash.replaceChildren();if(dashSection)dashSection.hidden=!data;
  if(!data){
    const entry=window.FTCompanies?.get(company);
    root.replaceChildren();
@@ -344,7 +347,7 @@ function render(){
  const [industry,companies]=data,co=companies[company];let rec=co.years[year];if(!rec){year=Object.keys(co.years).sort().at(-1);rec=co.years[year];$("#ft-year").value=year;}
  const prev=co.years[String(Number(year)-1)];
  root.replaceChildren(header({group:industry}));
- root.appendChild(renderRiskDashboard(co,rec,prev,industry));
+ (dash||root).appendChild(renderRiskDashboard(co,rec,prev,industry));
  const tabs=el("div",null,"ft-sheet-tabs");
  [["financial",t("財務報表","Statements")],["beneish","Beneish"],["dechow","Dechow"],["source",t("官方來源","Sources")],["verify",t("查證","Verify")]].forEach(([id,label])=>{
   const b=el("button",label);b.type="button";b.className=id===tab?"active":"";b.addEventListener("click",()=>{tab=id;render();});tabs.appendChild(b);
