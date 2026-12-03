@@ -45,12 +45,12 @@ function officialCompare(target,ticker){
    const d=payload.data||payload;result.replaceChildren();
    result.appendChild(el("p",ticker+" · "+(d.period_1||"—")+" → "+(d.period_2||"—")+" · "+(d.document_type||"")+" · "+(d.language||"")));
    if(d.metrics&&typeof d.metrics.jsd==="number"&&typeof d.metrics.cosine_similarity==="number"){
-    result.appendChild(sheet(["分析指標","後端實際輸出"],[["JSD",num(d.metrics.jsd)],["Cosine Similarity",num(d.metrics.cosine_similarity)]]));
+    result.appendChild(sheet(["分析指標","數值"],[["JSD",num(d.metrics.jsd)],["Cosine Similarity",num(d.metrics.cosine_similarity)]]));
    }else result.appendChild(el("p","未取得可計算指標："+(d.reason_code||d.analysis_status||"資料不足"),"ft-narrative-warning"));
    result.appendChild(el("p","資料品質："+(d.data_quality?.passed===true?"通過":d.data_quality?.passed===false?"未通過":"未評估")+"；校準："+(d.calibration?.status||"未評估")+"；方法："+(d.method?.method_version||"未提供"),"ft-sheet-meta"));
    for(const item of d.source_documents||[]){const row=el("p",String(item.document_name||item.title||item.period||"官方文件")+" ");const link=sourceLink(item);if(link)row.appendChild(link);result.appendChild(row);}
    for(const item of d.limitations||[])result.appendChild(el("p",String(item),"ft-sheet-meta"));
-   const details=el("details");details.appendChild(el("summary","後端 JSD 模型輸出與來源"));const pre=el("pre",JSON.stringify(d,null,2),"ft-code");pre.style.whiteSpace="pre-wrap";details.appendChild(pre);result.appendChild(details);
+   const details=el("details");details.appendChild(el("summary","JSD 模型輸出與來源"));const pre=el("pre",JSON.stringify(d,null,2),"ft-code");pre.style.whiteSpace="pre-wrap";details.appendChild(pre);result.appendChild(details);
   }catch(err){result.textContent="文字比較未完成："+err.message;}finally{clearTimeout(timer);btn.disabled=false;}
  });
 }
@@ -60,7 +60,7 @@ function display(target,card,ticker){
  const heading=el("div",null,"ft-panel-heading");heading.appendChild(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")));
  target.appendChild(heading);
  if(!n||!n.metrics||!Object.values(n.metrics).some(v=>typeof v==="number")){
-  target.appendChild(el("p",t("這家公司尚無可比較的官方文字資料。","No comparable official text evidence is available for this company."),"ft-home-muted"));officialCompare(target,ticker);return;
+  officialCompare(target,ticker);return;
  }
  const meta=el("div",null,"ft-narrative-meta");
  meta.appendChild(el("strong",(card.company_name||ticker)+"（"+ticker+"）"));
