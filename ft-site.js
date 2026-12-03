@@ -274,7 +274,7 @@
       var a=node("a");a.href=url;a.download="model-output.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
     });details.appendChild(button);return details;
   }
-  function renderClaim(r,container){
+  function renderClaim(r,container,evidenceTarget){
     var p=section("新聞／言論主張查核");
     var label=r.verdict||r.status||r.conclusion||(r.result&&r.result.status)||"未形成判斷";
     p.appendChild(badge(statusNames[label]||(typeof label==="string"?label:"未形成判斷")));
@@ -287,7 +287,9 @@
       summaryItem("支持／矛盾證據",String(detail.decisive_supporting??"—")+" / "+String(detail.decisive_conflicting??"—"),"決定性證據筆數"),
       summaryItem("比對差異",detail.difference==null?"—":String(detail.difference),"容許差異："+String(detail.tolerance??"—"))]);p.appendChild(cards);
     var support=asArray(r.evidence||r.sources||r.references);
-    support.slice(0,8).forEach(function(it){if(typeof it==="string")p.appendChild(para(it));else if(it&&typeof it==="object"){var line=para([it.title||it.source_title||it.document||it.summary||"查核來源",it.period,it.source_date,it.page!=null?L("第 "+it.page+" 頁","Page "+it.page):null,it.relation,it.value!=null?String(it.value)+(it.unit?" "+it.unit:""):null].filter(Boolean).join(" · "));if(it.source_reference||it.source_url||it.url)line.appendChild(safeOfficialLink(it.source_reference||it.source_url||it.url,"　查看官方來源"));p.appendChild(line);}});
+    var sources=section("主張查證依據");
+    support.slice(0,8).forEach(function(it){if(typeof it==="string")sources.appendChild(para(it));else if(it&&typeof it==="object"){var line=para([it.title||it.source_title||it.document||it.summary||"查核來源",it.period,it.source_date,it.page!=null?L("第 "+it.page+" 頁","Page "+it.page):null,it.relation,it.value!=null?String(it.value)+(it.unit?" "+it.unit:""):null].filter(Boolean).join(" · "));if(it.source_reference||it.source_url||it.url)line.appendChild(safeOfficialLink(it.source_reference||it.source_url||it.url,"　查看官方來源"));sources.appendChild(line);}});
+    if(support.length)(evidenceTarget||p).appendChild(sources);
     p.appendChild(modelOutput(r,"/api/financial/claims/verify"));container.appendChild(p);
   }
   function renderEvents(r,container){
@@ -373,7 +375,7 @@
             if(job.name==="financial"){window.FTLiveFinancial.render(area,out.value,{claim:claim});window.FTNewsEvidence?.render(area,out.value,claim,claimResult);}
             if(job.name==="news_ml")window.FTNewsML?.render(area,out.value);
              if(job.name==="assessment")renderAssessment(out.value,area);
-            if(job.name==="claim")renderClaim(out.value,area);
+            if(job.name==="claim")renderClaim(out.value,area,evidence);
             if(job.name==="text")renderTextRisk(out.value,area);
             destination.appendChild(area);success++;
           }catch(e){
