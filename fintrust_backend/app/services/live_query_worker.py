@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-CASES_ROOT = Path(os.getenv("FINTRUST_CASES_RUNTIME", str(Path(__file__).resolve().parents[2].parent / "cases_runtime")))
+CASES_ROOT = Path(os.getenv("FINTRUST_CASES_RUNTIME", str(Path(__file__).resolve().parents[2] / "cases_runtime")))
 def cases_modules():
     if not (CASES_ROOT / "financials.py").is_file():
         raise RuntimeError("FinTrust Cases runtime is not installed")
