@@ -15,11 +15,12 @@
 <div class="ft-field"><label for="ft-industry" data-i18n="audit.industry">產業（選填）</label><select class="ft-select" id="ft-industry"><option value="all" data-i18n="audit.allIndustries">全部產業</option></select></div>
 <div class="ft-field"><label for="ft-live-period-choice" data-ft-en="Live reporting quarter">即時財報季度</label><select class="ft-select" id="ft-live-period-choice"><option value="">最新已申報季度</option></select></div><button type="button" class="ft-btn ft-btn-primary" id="ft-live-query-run" data-ft-en="Run live analysis">即時分析</button>
 </div>
-<div id="ft-live-query-report" data-ft-section="當期風險總覽" data-ft-section-en="Current risk overview" aria-live="polite"></div>
-<section id="ft-historical-risk" class="ft-panel ft-history-panel" data-ft-section="歷年風險儀表板" data-ft-section-en="Historical risk dashboard"><div class="ft-panel-heading"><h2 data-ft-en="Historical financial risk">歷年財報風險</h2><div class="ft-field ft-history-year"><label for="ft-year" data-ft-en="Fiscal year">財報年度</label><select class="ft-select" id="ft-year"></select></div></div><div id="ft-history-dashboard"></div></section>
+<div id="ft-live-query-report" data-ft-section="模型預測總覽" data-ft-section-en="Model prediction overview" aria-live="polite"></div>
+
 <section id="ft-narrative-health" class="ft-panel ft-narrative-panel" data-ft-section="文字漂移與特徵" data-ft-section-en="Text drift and features" aria-live="polite">
 <div class="ft-panel-heading"><h2 data-i18n="health.jsdTitle">文字漂移與敘事差異</h2></div>
 </section>
+<section id="ft-historical-risk" class="ft-panel ft-history-panel" data-ft-section="同業相對風險（輔助）" data-ft-section-en="Industry-relative risk (auxiliary)"><div class="ft-panel-heading"><h2 data-ft-en="Historical screening and peer comparison">歷年財務篩檢與同業比較</h2><div class="ft-field ft-history-year"><label for="ft-year" data-ft-en="Fiscal year">財報年度</label><select class="ft-select" id="ft-year"></select></div></div><div id="ft-history-dashboard"></div></section>
 <section id="ft-archived-financial" class="ft-panel ft-history-panel" data-ft-section="財報與指標明細" data-ft-section-en="Financial statements and metrics"><div class="ft-panel-heading"><h2 data-ft-en="Financial statements and metrics">財報與指標明細</h2></div><div id="ft-company-data-status" class="ft-company-data-status" aria-live="polite" hidden></div><div id="ft-sheet-report" class="ft-sheet-report" aria-live="polite"><div class="ft-skeleton" data-i18n="audit.loading">載入財務資料…</div></div></section>
 
 <section id="ft-health-live" class="ft-panel ft-secondary-audit" data-ft-section="營運指標與風險規則" data-ft-section-en="Operating metrics and rules">
