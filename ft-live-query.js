@@ -96,6 +96,14 @@ function render(target,j,{externalTarget=null}={}){
  const scoreRow=el("div",null,"ft-result-cards ft-current-model-cards");
  for(const [name,model,field,cut] of [["Beneish M-Score",financial.beneish||{},"M_Score",-1.78],["Dechow F-Score",financial.dechow||{},"F_Score",1]]){
   const card=el("section",null,"ft-mini-card");card.append(el("h3",name),el("strong",fmt(model[field])),el("p",t("篩檢門檻：","Screening cutoff: ")+cut,"ft-sheet-meta"),el("p",model[field]==null?t("所需指標不完整","Required indicators incomplete"):Number(model[field])>cut?t("高於篩檢門檻","Above screening cutoff"):t("未高於篩檢門檻","Not above screening cutoff"),"ft-sheet-meta"));
+  if(typeof model[field]==="number"&&Number.isFinite(model[field])){
+   const value=model[field],pad=Math.max(Math.abs(value-cut)*.22,name.startsWith("Beneish")?.35:.2);
+   let lo=Math.min(value,cut)-pad,hi=Math.max(value,cut)+pad;if(name.startsWith("Dechow"))lo=Math.max(0,lo);
+   const pos=v=>100*(v-lo)/(hi-lo),gauge=el("div",null,"ft-fin-risk-gauge"),scale=el("div",null,"ft-fin-risk-scale"),marker=el("span",null,"ft-fin-risk-marker"),threshold=el("span",null,"ft-fin-risk-cut");
+   scale.style.setProperty("--cut",pos(cut)+"%");marker.style.left=pos(value)+"%";threshold.style.left=pos(cut)+"%";scale.append(marker,threshold);
+   const bounds=el("div",null,"ft-fin-risk-bounds");bounds.append(el("span",fmt(lo)),el("span",t("門檻 ","Cutoff ")+cut),el("span",fmt(hi)));
+   gauge.append(scale,bounds,el("p",t("與門檻差距：","Distance from cutoff: ")+(value>cut?"+":"")+fmt(value-cut),"ft-sheet-meta"));card.appendChild(gauge);
+  }
   const details=el("details",null,"ft-method-details");details.appendChild(el("summary",t("查看各指標","View components")));
   details.appendChild(table([t("指標","Metric"),t("數值","Value")],Object.entries(model).map(([k,v])=>[k,fmt(v)])));card.appendChild(details);scoreRow.appendChild(card);
  }
