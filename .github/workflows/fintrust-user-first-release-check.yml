@@ -1,7 +1,7 @@
 name: FinTrust user-first release validation
 on:
   push:
-    branches: [feature/fintrust-user-first-ui-20261124, feature/fintrust-query-workflow-20261203]
+    branches: [feature/fintrust-user-first-ui-20261124, feature/fintrust-query-workflow-20261203, feature/fintrust-live-query-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_model_workbench.py'
           (cd fintrust_backend && python3 -m unittest discover -s tests -p 'test_claim_verification.py')
           (cd fintrust_backend && python3 -m unittest discover -s tests -p 'test_integrity_firestore_timestamps.py')
+          (cd fintrust_backend && python3 -m unittest discover -s tests -p 'test_live_query.py')
       - name: Build frontend container and check packaged app
         run: |
           docker build -f Dockerfile.flask -t fintrust-ui-test .
@@ -76,6 +77,18 @@ jobs:
           code, data = get(web, "/api/financial/health")
           assert code == 200 and data["success"] is True and data["data"]["status"] == "ok", data
           print("PASS Flask to FastAPI HTTP proxy")
+          code, data = get(web, "/api/financial/live-query/jobs", {"ticker":"1806","period":"2025Q3"})
+          assert code == 200 and data["data"]["state"] == "ready", data
+          job = data["data"]
+          assert len(job["required_periods"]) == 7
+          path = "/api/financial/live-query/jobs/" + job["id"]
+          code, data = get(web, path)
+          assert code == 200 and data["data"]["period"] == "2025Q3", data
+          code, data = get(web, path+"/cancel", {})
+          assert code == 200 and data["data"]["state"] == "cancelled", data
+          code, data = get(web, path+"/advance", {})
+          assert code == 200 and data["data"]["state"] == "cancelled", data
+          print("PASS live query job start/status/cancel and fenced advance over both containers")
           body = {"company_code":"2330", "claim":"台積電 2025 年第三季毛利率為 59.5%"}
           code, result = get(web, "/api/financial/claims/verify", body)
           assert code == 200 and result["success"] is True, result
