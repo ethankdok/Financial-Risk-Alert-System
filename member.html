@@ -123,12 +123,13 @@
       for(const r of records){
         const card=document.createElement('article');card.className='watchlist-item';
         const summary=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('span');
-        name.textContent=r.ticker+' '+r.company_name+'｜'+r.period;
+        const kind=r.report_type||((r.risk_models||[]).length===1?r.risk_models[0].report_type:null);
+        name.textContent=r.ticker+' '+r.company_name+'｜'+r.period+(kind==='annual'?' 年報':kind==='quarter'?' 季報':'');
         const fmt=v=>v==null?'—':Number(v).toFixed(4);
-        meta.textContent='M-Score '+fmt(r.m_score)+' · F-Score '+fmt(r.f_score)+' · '+String(r.saved_at||'');
+        meta.textContent=((r.risk_models||[]).map(m=>(m.report_type==='annual'?'DT':'SVM')+'：'+m.prediction).join(' · ')?(r.risk_models||[]).map(m=>(m.report_type==='annual'?'DT':'SVM')+'：'+m.prediction).join(' · ')+' · ':'')+'M-Score '+fmt(r.m_score)+' · F-Score '+fmt(r.f_score)+' · '+String(r.saved_at||'');
         summary.append(name,meta);card.appendChild(summary);
         const actions=document.createElement('div'),link=document.createElement('a'),remove=document.createElement('button');
-        link.className='mini-btn';link.textContent='重新查詢';link.href='financial-audit.html?ticker='+encodeURIComponent(r.ticker)+'&period='+encodeURIComponent(r.period);
+        link.className='mini-btn';link.textContent='重新查詢';link.href='financial-audit.html?ticker='+encodeURIComponent(r.ticker)+'&period='+encodeURIComponent(r.period)+(kind?'&report_type='+encodeURIComponent(kind):'');
         remove.className='mini-btn danger';remove.type='button';remove.textContent='刪除';remove.addEventListener('click',async()=>{try{await MemberAuth.api('/api/member/analysis-history/'+encodeURIComponent(r.id),{method:'DELETE'});loadAnalysisHistory();}catch(_){remove.textContent='請重試';}});
         actions.append(link,remove);card.appendChild(actions);target.appendChild(card);
       }
