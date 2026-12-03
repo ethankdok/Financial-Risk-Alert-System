@@ -39,17 +39,46 @@ _local_gate = {"active": {}, "starts": []}
 
 class JobInput(BaseModel):
     ticker: str = Field(pattern=r"^\d{4,6}$")
-    years: int = Field(default=3, ge=2, le=3)
+    period: str | None = Field(default=None, pattern=r"^20\d{2}Q[1-4]$")
 
 
 def now():
     return time.time()
 
 
+def latest_period():
+    # Conservative published-quarter dates for ordinary listed/OTC companies.
+    d = datetime.now(timezone(timedelta(hours=8))).date()
+    if (d.month,d.day) >= (11,14):
+        return f"{d.year}Q3"
+    if (d.month,d.day) >= (8,14):
+        return f"{d.year}Q2"
+    if (d.month,d.day) >= (5,15):
+        return f"{d.year}Q1"
+    if (d.month,d.day) >= (3,31):
+        return f"{d.year-1}Q4"
+    return f"{d.year-1}Q3"
+
+def period_index(period):
+    year, q = period.split("Q")
+    return int(year)*4+int(q)-1
+
+def required_periods(period):
+    n = period_index(period)
+    needed = set()
+    for k in (n,n-4,n-8):
+        needed.add(k)
+        if k%4 != 3:
+            needed.update((k-4,k-(k%4+1)))
+    # Latest target first; no downloading dates after the requested period.
+    return [f"{k//4}Q{k%4+1}" for k in sorted(needed,reverse=True)]
+
 def new_job(data):
-    end = datetime.now(timezone.utc).year - 1
+    period = data.period or latest_period()
+    if period < "2019Q1" or period > latest_period():
+        raise HTTPException(400, "指定期間尚未到申報期限或超出支援範圍")
     return {"id": secrets.token_hex(24), "ticker": data.ticker,
-            "years": list(range(end, end - data.years, -1)),
+            "period": period, "required_periods": required_periods(period),
             "state": "ready", "stage": "company", "index": 0, "periods": [],
             "created_at": now(), "expires_at": datetime.now(timezone.utc) + timedelta(seconds=TTL_SECONDS),
             "expires_epoch": now() + TTL_SECONDS, "lease_until": 0, "cancel_requested": False}
@@ -166,7 +195,11 @@ def mutate(job_id, change):
 
 
 def claim(job):
-    if job["state"] in TERMINAL or job["cancel_requested"]:
+    if job["state"] in TERMINAL:
+        return job
+    if job["cancel_requested"]:
+        if job["lease_until"] <= now():
+            job.update(state="cancelled", stage="cancelled", lease_until=0)
         return job
     if job["state"] == "running" and job["lease_until"] > now():
         raise HTTPException(409, "此任務已有執行中的階段")
@@ -179,9 +212,9 @@ def worker_data(job):
     if stage == "company":
         return {"ticker": job["ticker"]}
     if stage == "download":
-        return {"company": job["company"], "year": job["years"][job["index"]]}
+        return {"company": job["company"], "period": job["required_periods"][job["index"]]}
     if stage == "calculate":
-        return {"periods": job["periods"]}
+        return {"company": job["company"], "period": job["period"], "periods": job["periods"]}
     if stage == "news":
         return {"company": job["company"]}
     if stage == "screen":
@@ -196,11 +229,9 @@ def accept(job, lease, output):
     stage = job["stage"]
     if not output.get("ok"):
         if stage == "download":
-            year = job["years"][job["index"]]
-            output = {"ok": True, "data": {"ticker": job["ticker"], "company_name": job["company"]["name"],
-                "subindustry": "一般財務分析", "fiscal_year": year, "roc_year": year - 1911,
-                "period": f"{year}FY", "status": "error", "source_url": "https://mops.twse.com.tw/",
-                "warnings": ["下載或解析逾時／失敗"]}}
+            per = job["required_periods"][job["index"]]
+            output = {"ok": True, "data": {"code": job["ticker"], "period": per, "scope": "cr",
+                "status": "timeout_or_error", "source_url": "https://mops.twse.com.tw/"}}
         elif stage == "news":
             output = {"ok": True, "data": {"status": "source_unavailable", "articles": [], "source": "中央通訊社"}}
         elif stage == "screen":
@@ -217,7 +248,12 @@ def accept(job, lease, output):
     elif stage == "download":
         job["periods"].append(value)
         job["index"] += 1
-        if job["index"] >= len(job["years"]):
+        if value.get("status") == "blocked":
+            # Honor MOPS upstream refusal; do not retry or continue this job's downloads.
+            for per in job["required_periods"][job["index"]:]:
+                job["periods"].append({"code":job["ticker"],"period":per,"scope":"cr","status":"not_attempted"})
+            job["index"] = len(job["required_periods"])
+        if job["index"] >= len(job["required_periods"]):
             job["stage"] = "calculate"
     elif stage == "calculate":
         job.update(financial=value, stage="news")
@@ -231,7 +267,7 @@ def accept(job, lease, output):
 
 def cancel_change(job):
     if job["state"] not in TERMINAL:
-        if job["state"] in {"running", "cancelling"}:
+        if job["state"] in {"running", "cancelling"} and job["lease_until"] > now():
             job.update(cancel_requested=True, state="cancelling")
         else:
             job.update(cancel_requested=True, state="cancelled", stage="cancelled", lease_until=0)
@@ -260,11 +296,11 @@ async def execute(job, request):
         source.write_text(json.dumps({"stage": job["stage"], "data": worker_data(job)}, ensure_ascii=False), encoding="utf-8")
         proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "app.services.live_query_worker",
             str(source), str(target), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-            start_new_session=True)
+            start_new_session=True, env={**os.environ, "TMPDIR": tmp})
         deadline = time.monotonic() + STEP_TIMEOUT
         try:
             while proc.returncode is None:
-                await asyncio.sleep(0.8)
+                await asyncio.sleep(1.5)
                 current = await asyncio.wait_for(asyncio.to_thread(get, job["id"]), timeout=6)
                 if current["cancel_requested"] or current.get("lease") != job["lease"]:
                     return None
@@ -287,7 +323,10 @@ async def create_job(data: JobInput):
 
 @router.get("/jobs/{job_id}")
 async def status(job_id: str):
-    return public(await asyncio.to_thread(get, job_id))
+    job = await asyncio.to_thread(get, job_id)
+    if job["state"] == "cancelling" and job["lease_until"] <= now():
+        job = await asyncio.to_thread(mutate, job_id, cancel_change)
+    return public(job)
 
 
 @router.post("/jobs/{job_id}/cancel")
