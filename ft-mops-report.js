@@ -379,7 +379,7 @@ function selectedCompany(record){
  }catch(_){}
  if($("#ft-audit-ticker"))$("#ft-audit-ticker").value=company;
  window.FTCompanies?.addRecent(record);
- fillYears();render();renderLiveHealth(company,{live:true});
+ fillYears();render();renderLiveHealth(company,{live:true,period:$("#ft-live-period-choice")?.value||null});
 }
 function fillCompanies(){
  const industry=$("#ft-industry"),input=$("#ft-company-search"),list=$("#ft-company-suggestions");
@@ -408,7 +408,15 @@ function fillYears(){
 }
 document.addEventListener("DOMContentLoaded",async()=>{
  if(!$("#ft-sheet-report"))return;
- $("#ft-live-query-report")?.addEventListener("ft-live-period",e=>renderLiveHealth(company,{live:true,period:e.detail?.period||null}));
+ const liveSelect=$("#ft-live-period-choice");
+ if(liveSelect){
+  const d=new Date(Date.now()+8*3600000),m=d.getUTCMonth()+1,day=d.getUTCDate(),y=d.getUTCFullYear();
+  const md=m*100+day,latest=md>=1114?y*4+2:md>=814?y*4+1:md>=515?y*4:md>=331?(y-1)*4+3:(y-1)*4+2;
+  for(let n=latest;n>=2019*4;n--){const p=Math.floor(n/4)+"Q"+(n%4+1),opt=el("option",p);opt.value=p;liveSelect.appendChild(opt);}
+  const requested=new URLSearchParams(location.search).get("period");
+  if(requested&&[...liveSelect.options].some(o=>o.value===requested))liveSelect.value=requested;
+ }
+ $("#ft-live-query-run")?.addEventListener("click",()=>renderLiveHealth(company,{live:true,period:liveSelect?.value||null}));
  try{
   const res=await fetch("ft-mops-data.json",{cache:"force-cache"});
   if(!res.ok)throw Error("HTTP "+res.status);
@@ -427,7 +435,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   window.FTCompanies?.load();
   fillCompanies();fillYears();
   $("#ft-year").addEventListener("change",e=>{year=e.target.value;render();});
-  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted))});
+  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted)),period:liveSelect?.value||null});
  }catch(e){$("#ft-sheet-report").textContent=t("財報快照載入失敗，請重新整理頁面。","Unable to load financial snapshot.");}
 });
 })();
