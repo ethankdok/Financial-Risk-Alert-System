@@ -2,7 +2,7 @@
 (function(){
 "use strict";
 const $=id=>document.getElementById(id), n=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=String(txt);if(cls)e.className=cls;return e;};
-const pct=v=>(100*v).toFixed(1)+"%", fmt=v=>Number(v).toFixed(4);
+const pct=v=>(100*v).toFixed(1)+"%", fmt=v=>v==null||v===""||!Number.isFinite(Number(v))?"—":Number(v).toFixed(4);
 let last=null,busy=false;
 function append(host,...items){host.append(...items);return host;}
 function title(text){return n("h3",text);}
@@ -35,7 +35,7 @@ async function scoreLiveNews(){
  if(!btn||!host||!input)return;
  const phrase=input.value.trim();
  if(phrase.length<2){host.replaceChildren(note("請先輸入至少兩個字的新聞內容或投資言論。"));return;}
- btn.disabled=true;host.replaceChildren(note("正在呼叫正式站文字風險規則…"));
+ btn.disabled=true;host.replaceChildren();const mlHost=$("wb-news-ml-result");mlHost?.replaceChildren(note("正在辨識新聞文字…"));
  try{
   const response=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:phrase})});
   const payload=await response.json();
@@ -43,31 +43,29 @@ async function scoreLiveNews(){
   const matched=Array.isArray(payload.matched_features)?payload.matched_features:[];
   const max=Number(payload.max_score)||0,raw=Number(payload.raw_score)||0,score=Number(payload.score??payload.risk_score??0);
   const summary=grid(kpi("規則風險分數",max>0?score+"/100":"無啟用規則","非新聞可信度機率"),kpi("命中規則",matched.length+" 項","原始權重 "+raw+" / "+max),kpi("風險分級",max>0?(payload.risk_level||"—"):"未啟用","原型門檻，非真偽判定"));
-  const items=[summary,note("資料來源：/api/analyze；此結果依已設定的規則計分，並非機器學習分類或官方查證判決。")];
+  const items=[summary,note("依文字風險規則權重計分，並非新聞真偽機率。")];
   if(matched.length)items.push(table(["規則特徵","權重","命中詞彙","解釋"],matched.map(x=>[x.name||"未命名",String(x.weight??"—"),(Array.isArray(x.matched_keywords)?x.matched_keywords:[]).join("、")||"—",x.explain||x.definition||"—"])));
   else items.push(note(max>0?"未命中既有話術特徵；不代表新聞內容可靠。":"目前沒有啟用可計分的規則，無法提供分數。"));
   host.replaceChildren(...items);
-  const mlHost=$("wb-news-ml-result");
-  if(mlHost){
-   try{
-    const mlResponse=await fetch("/api/news/intelligence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:phrase})});
-    const ml=await mlResponse.json();
-    if(!mlResponse.ok||ml.success!==true)throw Error(ml.error||"HTTP "+mlResponse.status);
-    mlHost.replaceChildren();window.FTNewsML?.render(mlHost,ml);
-   }catch(error){mlHost.replaceChildren(note("新聞文字分類："+(error.message||"暫時無法取得分析結果")));}
-  }
- }catch(error){host.replaceChildren(note("正式站規則評分失敗："+(error.message||"未知錯誤")));}
+
+ }catch(error){host.replaceChildren(note("文字風險規則暫時無法分析。"));}
+ try{
+  const mlResponse=await fetch("/api/news/intelligence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:phrase})});
+  const ml=await mlResponse.json();
+  if(!mlResponse.ok||ml.success!==true)throw Error("News screening failed");
+  if(mlHost){mlHost.replaceChildren();window.FTNewsML?.render(mlHost,ml);}
+ }catch(error){mlHost?.replaceChildren(note("新聞辨識未完成，請重新查詢。"));}
  finally{btn.disabled=false;}
 }
 async function run(){
- if(busy)return;busy=true;const ids=["wb-run","wb-text-run","wb-news-run"];ids.forEach(i=>$(i).disabled=true);$("wb-status").textContent="執行 Python 模型與文字分析中…";
+ if(busy)return;busy=true;const ids=["wb-run","wb-text-run","wb-news-run"];ids.forEach(i=>$(i).disabled=true);$("wb-status").textContent="正在進行模型訓練與文字分析…";
  const body={algorithm:$("wb-model").value,scenario:$("wb-scenario").value,smote:$("wb-smote").checked};
- if(last){body.prior_text=$("wb-prior").value;body.current_text=$("wb-current").value;body.news=$("wb-news-input").value;}
- try{const r=await fetch("/api/workbench/demo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||"HTTP "+r.status);last=j.data;render(last);$("wb-prior").value=last.inputs.prior_text;$("wb-current").value=last.inputs.current_text;$("wb-news-input").value=last.inputs.news;$("wb-export").disabled=false;$("wb-status").textContent="分析完成 · "+new Date().toLocaleString("zh-TW");}catch(e){$("wb-status").textContent="分析未完成："+e.message;}finally{busy=false;ids.forEach(i=>$(i).disabled=false);}
+ if(last){body.prior_text=$("wb-prior").value;body.current_text=$("wb-current").value;body.news=$("wb-demo-news").value;}
+ try{const r=await fetch("/api/workbench/demo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||"HTTP "+r.status);last=j.data;render(last);$("wb-prior").value=last.inputs.prior_text;$("wb-current").value=last.inputs.current_text;$("wb-demo-news").value=last.inputs.news;$("wb-export").disabled=false;$("wb-status").textContent="分析完成 · "+new Date().toLocaleString("zh-TW");}catch(e){$("wb-status").textContent="分析未完成："+e.message;}finally{busy=false;ids.forEach(i=>$(i).disabled=false);}
 }
 async function real(){try{const years=[2021,2022,2023,2024,2025];const results=await Promise.all(years.map(async y=>{const r=await fetch("/api/research/annual-model-results/6505/"+y);const j=await r.json();if(!r.ok||!j.success)throw Error("HTTP "+r.status);return j.data;}));const latest=results[4],x=latest.record;
 const rows=results.map(d=>[d.year,d.record.beneish.M_score,d.record.dechow.F_score]);
-$("wb-real").replaceChildren(note(latest.company+"（6505） · "+latest.year+" Q4 · "+x.source_file),grid(kpi("Beneish M-Score",fmt(x.beneish.M_score)),kpi("Dechow F-Score",fmt(x.dechow.F_score))),title("歷年財務異常指標"),trend(rows,1,"M-Score",-1.78),trend(rows,2,"F-Score",1),table(["年度","M-Score","F-Score"],rows.map(r=>[r[0],...r.slice(1).map(v=>v==null?"—":fmt(v))])),note("已封存 MOPS 財報計算結果，與上方合成分類模型不共用樣本。"));}catch(e){$("wb-real").textContent="官方財報輸出讀取失敗："+e.message;}}
+$("wb-real").replaceChildren(note(latest.company+"（6505） · "+latest.year+" Q4 · "+x.source_file),grid(kpi("Beneish M-Score",fmt(x.beneish.M_score)),kpi("Dechow F-Score",fmt(x.dechow.F_score))),title("歷年財務異常指標"),trend(rows,1,"M-Score",-1.78),trend(rows,2,"F-Score",1),table(["年度","M-Score","F-Score"],rows.map(r=>[r[0],...r.slice(1).map(v=>v==null?"—":fmt(v))])),note("已封存 MOPS 財報計算結果，"));}catch(e){$("wb-real").textContent="歷史財報結果暫時無法取得，請重新整理。";}}
 function trend(rows,key,label,threshold){const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 620 175");svg.setAttribute("role","img");svg.setAttribute("aria-label",label+" 歷年趨勢");svg.classList.add("ft-wb-trend");const valid=rows.filter(r=>r[key]!=null);let min=Math.min(threshold,...valid.map(r=>r[key])),max=Math.max(threshold,...valid.map(r=>r[key]));if(max===min)max=min+1;const y=v=>125-(v-min)/(max-min)*95,x=i=>55+i*130;function add(tag,attrs,text){const el=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));if(text!=null)el.textContent=text;svg.append(el);}add("text",{x:10,y:16,fill:"#334b5e","font-size":13},label);add("line",{x1:42,x2:586,y1:y(threshold),y2:y(threshold),stroke:"#ac8c57","stroke-dasharray":"5 5"});add("text",{x:10,y:y(threshold)-5,fill:"#8a6b34","font-size":10},"門檻 "+threshold);let prev=null;rows.forEach((r,i)=>{add("text",{x:x(i),y:157,"text-anchor":"middle","font-size":12,fill:"#536a7b"},r[0]);if(r[key]==null){prev=null;return;}if(prev)add("line",{x1:prev[0],y1:prev[1],x2:x(i),y2:y(r[key]),stroke:"#487b87","stroke-width":2.5});add("circle",{cx:x(i),cy:y(r[key]),r:4,fill:"#487b87"});add("text",{x:x(i),y:y(r[key])-8,"text-anchor":"middle","font-size":11,fill:"#334b5e"},fmt(r[key]));prev=[x(i),y(r[key])];});return svg;}
-document.addEventListener("DOMContentLoaded",()=>{if(!$("wb-run"))return;["wb-run","wb-text-run","wb-news-run"].forEach(i=>$(i).addEventListener("click",run));$("wb-news-live-run")?.addEventListener("click",scoreLiveNews);$("wb-export").addEventListener("click",()=>{if(!last)return;const u=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:"application/json"}));const a=n("a");a.href=u;a.download="synthetic-model-workbench.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);});run();real();});
+document.addEventListener("DOMContentLoaded",()=>{if(!$("wb-run"))return;["wb-run","wb-text-run","wb-news-run"].forEach(i=>$(i).addEventListener("click",run));$("wb-news-live-run")?.addEventListener("click",scoreLiveNews);$("wb-export").addEventListener("click",()=>{if(!last)return;const u=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:"application/json"}));const a=n("a");a.href=u;a.download="synthetic-model-workbench.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);});const research=$("wb-research");if(research){research.addEventListener("toggle",()=>{if(research.open&&!last&&!busy)run();});if(research.open)run();}else run();real();});
 })();
