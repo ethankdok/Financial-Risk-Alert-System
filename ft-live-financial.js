@@ -50,6 +50,7 @@ async function load(ticker,{signal}={}){
   if(!arr(card.material_events).length)card.material_events=archive.material_events;
   if(!arr(card.sources).length)card.sources=archive.sources;
   card.annual_scores=archive.annual_scores;
+  card.announcement_comparison=archive.announcement_comparison;
  }
  if(!original&&!metrics&&!archive?.company_name)throw Error(t("本次未取得公司資料","Company data could not be retrieved"));
  return{
@@ -145,10 +146,9 @@ function render(container,result,opts={}){
  const conferences=arr(card.investor_conferences);
  const conferenceSection=section(t("法說會／法人說明會","Investor conferences / IR"));
  if(conferences.length){
-  conferenceSection.appendChild(sheet([t("公告日期","Date"),t("法說會","Conference"),t("資料可用性","Evidence coverage")],conferences.slice(0,12).map(c=>[
+  conferenceSection.appendChild(sheet([t("活動日期","Event date"),t("法說會","Conference"),t("內容摘要","Summary")],conferences.slice(0,12).map(c=>[
    c.conference_date||"—",c.title||"—",
-   c.document_extract_status==="text_extracted"||c.document_text_preview?t("已擷取部分文字","Partial text extracted"):
-   c.text|| (c.document_url?t("官方文件","Official document"):t("公告索引","Disclosure index"))
+   c.document_text_preview||c.text|| (c.document_url?t("官方文件","Official document"):t("公告索引","Disclosure index"))
   ])));
   for(const item of conferences.slice(0,6)){
    const href=allowUrl(item.document_url||item.source_url);
