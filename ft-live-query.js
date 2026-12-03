@@ -79,7 +79,7 @@ function hrefSafe(url){
  try{const u=new URL(url);return u.protocol==="https:"?u.href:null;}catch(_){return null;}
 }
 function sourceLink(url,label){const href=hrefSafe(url);if(!href)return el("span",label);const a=el("a",label,"ft-inline-link");a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;}
-function render(target,j){
+function render(target,j,{externalTarget=null}={}){
  target.replaceChildren();
  const root=el("section",null,"ft-panel"),company=j.company||{},financial=j.financial||{},news=j.news||{};
  root.appendChild(el("h2",t("財報風險總覽","Financial risk overview")+"｜"+(company.name||j.ticker)+"（"+j.ticker+"）"));
@@ -111,7 +111,32 @@ function render(target,j){
  memberAction(t("追蹤公司","Follow company"),"/api/member/watchlist",{ticker:j.ticker,alert_enabled:true},t("已加入追蹤公司。","Added to watchlist."));
  root.append(actions,feedback);
  const features=Array.isArray(financial.eight_features)?financial.eight_features:[];
- if(features.some(f=>f.value!==null&&f.value!==undefined)){root.appendChild(el("h3",t("八大財務面向","Eight financial dimensions")));root.appendChild(table([t("面向／指標","Dimension / metric"),j.period,t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,fmt(f.value),f.unit])));}
+ const featureArea=el("section",null,"ft-live-section");featureArea.id="ft-current-features";featureArea.dataset.ftSection="當期特徵風險分析";featureArea.dataset.ftSectionEn="Current feature risk analysis";
+ featureArea.appendChild(el("h3",t("當期模型特徵分析","Current model feature analysis")));
+ const specs=[
+  {name:"Beneish",model:financial.beneish||{},weights:{DSRI:.920,GMI:.528,AQI:.404,SGI:.892,DEPI:.115,SGAI:-.172,LVGI:-.327,TATA:4.679}},
+  {name:"Dechow",model:financial.dechow||{},weights:{RSST:.790,dAR:2.518,dInventory:1.191,soft_assets:1.979,dCash_sales:.171,dROA:-.932,actual_issuance:1.029}}
+ ];
+ const featureLabels={DSRI:"應收帳款指數",GMI:"毛利率指數",AQI:"資產品質指數",SGI:"銷售成長指數",DEPI:"折舊指數",SGAI:"銷管費用指數",LVGI:"財務槓桿指數",TATA:"總應計項目／資產",RSST:"RSST 應計項目",dAR:"應收帳款變動",dInventory:"存貨變動",soft_assets:"軟性資產比率",dCash_sales:"現金銷售變動",dROA:"資產報酬率變動",actual_issuance:"證券發行"};
+ for(const spec of specs){
+  const rows=Object.entries(spec.weights).map(([key,weight])=>{const raw=spec.model[key],value=typeof raw==="number"&&Number.isFinite(raw)?raw:null;return {key,weight,value,term:value===null?null:value*weight};});
+  if(!rows.some(r=>r.value!==null))continue;
+  const card=el("section",null,"ft-fin-explain-card");card.appendChild(el("h4",spec.name+" · "+t("特徵加權項","Weighted feature terms")));
+  const scale=Math.max(.000001,...rows.map(r=>Math.abs(r.term||0)));
+  const bars=el("div",null,"ft-fin-contributions");
+  for(const row of rows.sort((a,b)=>Math.abs(b.term||0)-Math.abs(a.term||0))){
+   const line=el("div",null,"ft-fin-contribution ft-static-contribution"),label=el("span",null,"ft-fin-term");
+   label.append(el("strong",row.key),el("small",t(featureLabels[row.key]||row.key,row.key)+" · "+fmt(row.value)));
+   const track=el("span",null,"ft-fin-contribution-track"),fill=el("span",null,"ft-fin-contribution-fill "+(row.term>=0?"up":"down"));
+   fill.style.width=(Math.abs(row.term||0)/scale*50)+"%";if(row.term!==null)track.appendChild(fill);
+   line.append(label,track,el("span",row.term===null?"—":(row.term>0?"+":"")+fmt(row.term),"ft-fin-contribution-value"));bars.appendChild(line);
+  }
+  card.appendChild(bars);
+  card.appendChild(el("p",spec.name==="Dechow"?t("加權項以 F-Score 轉換前的 logit 表示。","Weighted terms are on the pre-transformation logit scale."):t("加權項為原始指標 × 模型係數。","Weighted term = feature × model coefficient."),"ft-sheet-meta"));
+  featureArea.appendChild(card);
+ }
+ if(features.some(f=>f.value!==null&&f.value!==undefined)){featureArea.appendChild(el("h3",t("八大財務面向","Eight financial dimensions")));featureArea.appendChild(table([t("面向／指標","Dimension / metric"),j.period,t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,fmt(f.value),f.unit])));}
+ if(featureArea.children.length>1){featureArea.appendChild(el("p",t("特徵加權項是模型分數的組成，不是個別特徵的舞弊機率。","Weighted terms are score components, not individual fraud probabilities."),"ft-sheet-meta"));root.appendChild(featureArea);}
  const info=el("details",null,"ft-method-details");info.appendChild(el("summary",t("指標計算公式與財報來源","Financial formulas and filing sources")));for(const f of features)info.appendChild(el("p",f.label+"："+f.formula,"ft-sheet-meta"));
  info.appendChild(table([t("申報期間","Period"),t("取得狀態","Status"),"SHA-256"],required.map(per=>{const p=periods.find(x=>x.period===per);return [per,statusLabels[p?.status]||"—",p?.sha||"—"];})));
  const sources=el("div",null,"ft-snapshot-actions");for(const p of periods){if(p.source_url)sources.appendChild(sourceLink(p.source_url,p.period+" MOPS"));}info.appendChild(sources);
@@ -145,7 +170,7 @@ function render(target,j){
   }else card.appendChild(el("p",m.status==="insufficient_text"?t("文字不足，無法辨識","Insufficient text"):t("模型暫時無法執行","Model unavailable"),"ft-sheet-meta"));
   ns.appendChild(card);
  }
- root.appendChild(ns);
+ if(articles.length||!externalTarget)(externalTarget||root).appendChild(ns);
  const official=el("section",null,"ft-live-section");official.id="ft-live-official";official.appendChild(el("h3",t("官方重大訊息與法說會","Official disclosures and conferences")));
  for(const [key,title] of [["disclosures",t("重大訊息","Material disclosures")],["conferences",t("法說會","Investor conferences")]]){
   const data=j[key]||{},section=el("section",null,"ft-current-news");section.appendChild(el("h4",title));
@@ -155,7 +180,7 @@ function render(target,j){
   for(const r of rows){const card=el("article",null,"ft-mini-card");card.appendChild(sourceLink(r.source_url,r.title));card.appendChild(el("p",[r.date,r.source,r.kind==="conference_announcement"?t("法說會公告","Conference announcement"):r.kind==="conference_listing"?t("法說會資料","Conference listing"):""].filter(Boolean).join(" · "),"ft-sheet-meta"));if(r.text)card.appendChild(el("p",r.text));if(r.reference_url)card.appendChild(sourceLink(r.reference_url,t("公告內容","Announcement details")));if(r.presentation_index)card.appendChild(sourceLink(r.presentation_index,t("法說會簡報索引","Presentation index")));if(r.document_url)card.appendChild(sourceLink(r.document_url,t("官方簡報／附件","Official presentation / attachment")));section.appendChild(card);}
   if(data.source_url)section.appendChild(sourceLink(data.source_url,t("官方查詢來源","Official source")));official.appendChild(section);
  }
- root.appendChild(official);target.appendChild(root);
+ (externalTarget||root).appendChild(official);target.appendChild(root);
 }
 window.FTLiveQuery={run,render};
 })();
