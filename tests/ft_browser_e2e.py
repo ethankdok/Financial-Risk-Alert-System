@@ -112,6 +112,35 @@ with sync_playwright() as pw:
     expect(page.locator("#ft-narrative-health")).not_to_contain_text("0.123456")
     page.unroute("**/api/financial/companies/2330/**")
     passed("JSD display and no stale previous-company values after a failed request")
+    # Isolate UI layout and request routing using explicitly synthetic job data.
+    # This is not a claim that MOPS was contacted or the financial model was executed.
+    page.unroute("**/api/financial/live-query/jobs", isolated_live_job)
+    seen_live = []
+    job_id = "a"*48
+    def live_create(route):
+        body=route.request.post_data_json
+        seen_live.append(body)
+        route.fulfill(json={"success":True,"data":{"id":job_id,"state":"ready","stage":"company","ticker":body["ticker"],"period":body["period"],"required_periods":[body["period"]],"index":0}})
+    def live_advance(route):
+        body=seen_live[-1]
+        route.fulfill(json={"success":True,"data":{"id":job_id,"state":"complete","stage":"complete","ticker":body["ticker"],"period":body["period"],"company":{"name":"CI fixture"},"required_periods":[body["period"]],"periods":[],"financial":{"period_basis":"TTM","basis":"TTM","beneish":{"M_Score":-2.5},"dechow":{"F_Score":None},"eight_features":[]},"news":{"status":"ok","articles":[]}}})
+    page.route("**/api/financial/live-query/jobs",live_create)
+    page.route("**/api/financial/live-query/jobs/"+job_id+"/advance",live_advance)
+    page.locator("#ft-live-period-choice").select_option("2025Q3")
+    page.locator("#ft-company-search").fill("1806")
+    page.locator("#ft-live-query-run").click()
+    expect(page.locator("#ft-live-query-report")).to_contain_text("CI fixture（1806）")
+    assert seen_live[-1]=={"ticker":"1806","period":"2025Q3"}, seen_live
+    expect(page.locator("#ft-live-query-report")).to_contain_text("資料不足")
+    expect(page.locator("#ft-live-query-report")).to_contain_text("-2.5")
+    expect(page.locator("#ft-processing-dialog")).to_be_hidden(timeout=35000)
+    assert page.locator("#ft-live-query-report").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#ft-archived-financial").evaluate("(el)=>el.getBoundingClientRect().top")
+    expect(page.locator("[data-ft-api-health]")).to_have_count(0)
+    expect(page.locator("body")).not_to_contain_text("已取得後端資料")
+    page.unroute("**/api/financial/live-query/jobs",live_create)
+    page.unroute("**/api/financial/live-query/jobs/"+job_id+"/advance",live_advance)
+    page.route("**/api/financial/live-query/jobs", isolated_live_job)
+    passed("typed ticker/quarter routing, current-risk-first layout, incomplete score and no connection labels")
 
     page.locator("#ft-language-toggle").click()
     expect(page.locator("h1")).to_have_text("Company health")
@@ -156,7 +185,7 @@ with sync_playwright() as pw:
     with page.expect_response(lambda r:r.url.endswith("/api/analyze")) as risk:
         page.locator("#ft-run").click()
     expect(page.locator("#ft-result")).to_contain_text(str(risk.value.json()["score"])+"/100")
-    expect(page.locator("#ft-result")).to_contain_text("後端模型輸出與執行依據")
+    expect(page.locator("#ft-result")).to_contain_text("模型輸出與判斷依據")
     passed("actual news risk API score is visible in the result page")
     with page.expect_response(lambda r:r.url.endswith("/api/news/intelligence") and r.request.method=="POST") as news_signal:
         page.locator("#ft-query").fill("內線消息保證獲利，現在馬上買，立即匯款")
@@ -249,6 +278,11 @@ with sync_playwright() as pw:
     expect(page.locator("#profileForm [name=display_name]")).to_have_value("CI Updated")
     passed("development-only account registration, login/logout, persistent profile, preferences and watchlist")
     page.goto(WEB+"/risk-workbench.html")
+    expect(page.locator("#wb-real")).to_contain_text("-3.1609")
+    assert page.locator("#wb-official").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#wb-research").evaluate("(el)=>el.getBoundingClientRect().top")
+    expect(page.locator("#wb-research")).not_to_have_attribute("open","")
+    expect(page.locator("#wb-news-input")).to_have_value("")
+    page.locator('a[href="#wb-research"]').click()
     expect(page.locator("#wb-overview .ft-wb-kpi")).to_have_count(4,timeout=60000)
     expect(page.locator("#wb-training")).to_contain_text("混淆矩陣")
     expect(page.locator("#wb-shap")).to_contain_text("SHAP 特徵貢獻")
@@ -259,10 +293,13 @@ with sync_playwright() as pw:
     assert response.value.ok and response.value.json()["data"]["training"]["algorithm"]=="dt"
     expect(page.locator("#wb-run")).to_be_enabled()
     passed("synthetic model lab actual training/prediction/SHAP, text mining and separated MOPS evidence")
+    expect(page.locator("#wb-news-input")).to_have_value("")
+    page.locator("#wb-news-input").fill("保證獲利，現在馬上買進股票，加入投資群組。")
     with page.expect_response(lambda r:r.url.endswith("/api/analyze") and r.request.method=="POST") as live_rule:
         page.locator("#wb-news-live-run").click()
     assert live_rule.value.ok, live_rule.value.status
     live_payload=live_rule.value.json()
+    page.locator(".ft-wb-live-rule > summary").click()
     if live_payload.get("max_score",0)>0:
         expect(page.locator("#wb-news-live-result")).to_contain_text(str(live_payload["score"])+"/100")
     else:
