@@ -48,6 +48,7 @@ def main() -> int:
     pending: list[str] = []
 
     static = [
+        ("/ft-section-nav.js", None),
         ("/", "ft-home-query"),
         ("/analysis.html", "ft-form"),
         ("/financial-audit.html", "ft-sheet-report"),
