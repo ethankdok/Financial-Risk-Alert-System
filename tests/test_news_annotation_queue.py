@@ -85,8 +85,7 @@ class NewsQueueTests(unittest.TestCase):
                 rows=list(reader)
             self.assertEqual(len(rows),3)
             self.assertEqual({r["sample_id"] for r in rows},
-                             {r["sample_id"] for r in list(open_csv(queue).__enter__())} if False else
-                             set(x["sample_id"] for x in self._read_queue(queue)))
+                             {x["sample_id"] for x in self._read_queue(queue)})
             self.assertTrue(all(r["label_source"]=="sampling_hint_not_ground_truth" for r in rows))
             self.assertTrue(all(0<=float(r["model_uncertainty_rank"])<=1 for r in rows))
             self.assertNotIn("investment_inducement",rows[0])
