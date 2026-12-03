@@ -75,6 +75,12 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
    }
   }
   if(seq!==healthRequest||signal?.aborted)return;
+  if(!liveJob&&window.FTLiveQuery?.archivedModels&&livePanel){
+   const modelPeriod=period||year+"Q4";
+   const models=await window.FTLiveQuery.archivedModels(ticker,modelPeriod,signal).catch(()=>[]);
+   if(seq!==healthRequest||signal?.aborted)return;
+   if(window.FTLiveQuery.renderModels(livePanel,models,modelPeriod))livePanel.hidden=false;
+  }
   window.FTProcessing?.update(t("正在整理官方公告與財務證據…","Reviewing official disclosures and financial evidence…"),processing);
   const result=archivedResult||await window.FTLiveFinancial.load(ticker,{signal});
   if(seq!==healthRequest||signal?.aborted)return;
@@ -213,7 +219,7 @@ function riskGauge(co,rec,m){
  const pos=x=>Math.max(0,Math.min(100,100*(x-lo)/(hi-lo)));
  const scale=el("div",null,"ft-fin-risk-scale");
  scale.style.setProperty("--cut",pos(m.cut)+"%");
- const marker=el("span",null,"ft-fin-risk-marker");marker.style.left=pos(v)+"%";
+ const marker=el("span",null,"ft-fin-risk-marker");marker.style.left=pos(v)+"%";marker.classList.add("ft-animated-marker");marker.style.setProperty("--ft-marker-target",pos(v)+"%");
  const threshold=el("span",null,"ft-fin-risk-cut");threshold.style.left=pos(m.cut)+"%";
  scale.append(marker,threshold);
  const bounds=el("div",null,"ft-fin-risk-bounds");bounds.append(el("span",fmt(lo,2)),el("span",t("門檻 ","Cutoff ")+m.cut),el("span",fmt(hi,2)));
@@ -288,7 +294,7 @@ function riskDial(rec,industry){
  const pt=v=>[150-112*Math.cos(Math.PI*v/100),138-112*Math.sin(Math.PI*v/100)];
  function add(tag,attrs,txt){const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(txt!=null)e.textContent=txt;svg.append(e);return e;}
  [[0,33.333,"#78a99f"],[33.333,66.667,"#d4b06b"],[66.667,100,"#b96c59"]].forEach(([a,b,c])=>{const p=pt(a),q=pt(b);add("path",{d:"M "+p.join(" ")+" A 112 112 0 0 1 "+q.join(" "),fill:"none",stroke:index?c:"#d9e1e5","stroke-width":18});});
- if(index){const p=pt(index.value);add("line",{x1:150,y1:138,x2:150+(p[0]-150)*.82,y2:138+(p[1]-138)*.82,stroke:"#233f50","stroke-width":4,"stroke-linecap":"round"});add("circle",{cx:150,cy:138,r:6,fill:"#233f50"});}
+ if(index){const p=pt(index.value),length=Math.hypot(p[0]-150,p[1]-138)*.82;const needle=add("line",{x1:150,y1:138,x2:150-length,y2:138,stroke:"#233f50","stroke-width":4,"stroke-linecap":"round",class:"ft-risk-needle"});needle.style.setProperty("--ft-needle-angle",(index.value*1.8)+"deg");needle.style.transform="rotate("+index.value*1.8+"deg)";add("circle",{cx:150,cy:138,r:6,fill:"#233f50"});}
  add("text",{x:22,y:160,"font-size":11,fill:"#536b7b"},0);add("text",{x:278,y:160,"font-size":11,"text-anchor":"end",fill:"#536b7b"},100);
  box.append(el("h3",t("同業相對財報風險指數","Industry-relative financial risk index")),svg,el("strong",index?fmt(index.value,1)+" / 100":"—","ft-fin-dial-value"));
  if(index){const level=index.value>=66.667?t("相對偏高","Relatively high"):index.value>=33.333?t("相對居中","Mid-range"):t("相對偏低","Relatively low");box.append(el("p",level+" · "+index.count+" "+t("家同業完整樣本","complete industry peers"),"ft-fin-driver"));box.append(el("p","M "+fmt(index.ranks[0],1)+" / F "+fmt(index.ranks[1],1)+" "+t("百分位，等權平均","percentiles, equal-weight mean"),"ft-sheet-meta"));}
