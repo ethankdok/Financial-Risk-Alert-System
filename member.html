@@ -6,7 +6,7 @@
   <title>會員中心</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="ui-humanize.css">
-  <script src="member-auth.js"></script>
+  <script src="member-auth.js"></script><script src="ft-company-search.js"></script>
   <link rel="stylesheet" href="ft-site.css">
   <script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
 </head>
@@ -58,9 +58,9 @@
       </section>
       <section class="content-card">
         <h3 data-i18n="member.analysisHistory">我的分析紀錄</h3>
-        <p class="muted-text" data-i18n="member.noSavedHistory">查核報告尚未啟用跨裝置保存。</p>
+        <p class="muted-text">從企業健檢儲存的分析摘要，可於此查看或重新查詢。</p>
         <div id="memberAnalysisHistory" class="muted-text" aria-live="polite">讀取分析歷史狀態中…</div>
-        <a class="ft-inline-link" href="analysis.html" data-i18n="member.newAnalysis">建立新的整合查核</a>
+        <a class="ft-inline-link" href="financial-audit.html">查詢公司</a>
       </section>
     </main>
   </div>
@@ -72,7 +72,10 @@
     try{
       const response=await fetch('/api/financial/companies',{headers:{Accept:'application/json'}});
       const payload=await response.json();
-      const companies=(payload.data&&payload.data.companies)||payload.companies||[];
+      const seed=(payload.data&&payload.data.companies)||payload.companies||[];
+      const byCode=new Map(seed.map(c=>[String(c.ticker),c]));
+      if(window.FTCompanies){try{for(const c of await window.FTCompanies.load())byCode.set(String(c.ticker),c);}catch(_){}}
+      const companies=[...byCode.values()].sort((a,b)=>String(a.ticker).localeCompare(String(b.ticker)));
       companies.forEach(company=>{companyNames[company.ticker]=company.name;});
       select.innerHTML=companies.map(company=>`<option value="${MemberAuth.escapeHtml(company.ticker)}">${MemberAuth.escapeHtml(company.ticker)} ${MemberAuth.escapeHtml(company.name||'')}</option>`).join('')||'<option value="">目前沒有可追蹤的公司</option>';
       if(companies.some(company=>String(company.ticker)==='2454'))select.value='2454';
@@ -115,7 +118,20 @@
     const target=document.getElementById('memberAnalysisHistory');
     try{const data=await MemberAuth.api('/api/member/analysis-history');
       const records=data.items||[];
-      target.textContent=records.length?('目前有 '+records.length+' 筆分析紀錄。'):(data.message||'目前尚無個人分析紀錄。');
+      target.replaceChildren();
+      if(!records.length){target.textContent='目前尚無個人分析紀錄。';return;}
+      for(const r of records){
+        const card=document.createElement('article');card.className='watchlist-item';
+        const summary=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('span');
+        name.textContent=r.ticker+' '+r.company_name+'｜'+r.period;
+        const fmt=v=>v==null?'—':Number(v).toFixed(4);
+        meta.textContent='M-Score '+fmt(r.m_score)+' · F-Score '+fmt(r.f_score)+' · '+String(r.saved_at||'');
+        summary.append(name,meta);card.appendChild(summary);
+        const actions=document.createElement('div'),link=document.createElement('a'),remove=document.createElement('button');
+        link.className='mini-btn';link.textContent='重新查詢';link.href='financial-audit.html?ticker='+encodeURIComponent(r.ticker)+'&period='+encodeURIComponent(r.period);
+        remove.className='mini-btn danger';remove.type='button';remove.textContent='刪除';remove.addEventListener('click',async()=>{try{await MemberAuth.api('/api/member/analysis-history/'+encodeURIComponent(r.id),{method:'DELETE'});loadAnalysisHistory();}catch(_){remove.textContent='請重試';}});
+        actions.append(link,remove);card.appendChild(actions);target.appendChild(card);
+      }
     }catch(e){target.textContent='分析歷史狀態暫時無法讀取。';}
   }
   loadMemberPage();
