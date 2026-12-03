@@ -1,0 +1,2 @@
+# FinTrust Cases runtime
+The original user-supplied pipeline.py, fetcher.py, financials.py and config/settings.json are imported unchanged from the SHA-pinned fintrust_cases_runtime.zip at release build time. No case archives or training data are included. The runtime is required for live-quarter analysis; an offline CI image without the supplied archive can test the job contract but not fetch filings.
