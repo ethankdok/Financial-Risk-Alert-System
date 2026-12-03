@@ -40,7 +40,7 @@
   root.addEventListener("keydown",e=>{
    if(e.key==="Escape"&&active?.controller){e.preventDefault();if(confirmBox.hidden)ask();else{confirmBox.hidden=true;close.focus();}}
    if(e.key==="Tab"){const items=[...root.querySelectorAll("button")].filter(x=>!x.hidden&&!x.closest("[hidden]"));
-    if(!items.length){e.preventDefault();return;}const i=items.indexOf(document.activeElement);
+    if(!items.length){e.preventDefault();root.tabIndex=-1;root.focus();return;}const i=items.indexOf(document.activeElement);
     if(i<0||(!e.shiftKey&&i===items.length-1)||(e.shiftKey&&i===0)){e.preventDefault();items[e.shiftKey?items.length-1:0].focus();}}
   });
  }
