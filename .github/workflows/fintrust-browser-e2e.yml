@@ -1,7 +1,7 @@
 name: FinTrust browser E2E
 on:
   push:
-    branches: [feature/fintrust-user-first-ui-20261124]
+    branches: [feature/fintrust-user-first-ui-20261124, feature/fintrust-query-workflow-20261203]
   workflow_dispatch:
 permissions:
   contents: read
