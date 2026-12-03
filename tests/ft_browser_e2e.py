@@ -46,7 +46,7 @@ with sync_playwright() as pw:
     page.goto(WEB + "/")
     expect(page.locator("#ft-home-query")).to_be_visible()
     expect(page.locator("#ft-top-nav a")).to_have_count(5)
-    expect(page.locator('#ft-top-nav a[href="risk-workbench.html"]')).to_have_count(1)
+    expect(page.locator('#ft-top-nav a[href="risk-workbench.html"]')).to_have_count(0)
     assert "gradient" in page.locator("body").evaluate("(el)=>getComputedStyle(el).backgroundImage")
     assert page.locator(".ft-chat").evaluate("(el)=>getComputedStyle(el).backgroundColor") == "rgba(255, 255, 255, 0.82)"
     page.locator("#ft-home-query").fill("2330")
@@ -306,35 +306,17 @@ with sync_playwright() as pw:
     expect(page).to_have_url(re.compile("member.html"))
     expect(page.locator("#profileForm [name=display_name]")).to_have_value("CI Updated")
     passed("development-only account registration, login/logout, persistent profile, preferences and watchlist")
-    page.goto(WEB+"/risk-workbench.html")
-    expect(page.locator("#wb-real")).to_contain_text("-3.1609")
-    assert page.locator("#wb-official").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#wb-research").evaluate("(el)=>el.getBoundingClientRect().top")
-    expect(page.locator("#wb-research")).not_to_have_attribute("open","")
-    expect(page.locator("#wb-news-input")).to_have_value("")
-    page.locator('a[href="#wb-research"]').click()
-    expect(page.locator("#wb-overview .ft-wb-kpi")).to_have_count(4,timeout=60000)
-    expect(page.locator("#wb-training")).to_contain_text("混淆矩陣")
-    expect(page.locator("#wb-shap")).to_contain_text("SHAP 特徵貢獻")
-    expect(page.locator("#wb-real")).to_contain_text("-3.1609")
-    page.locator("#wb-model").select_option("dt")
-    with page.expect_response(lambda r:r.url.endswith("/api/workbench/demo")) as response:
-        page.locator("#wb-run").click()
-    assert response.value.ok and response.value.json()["data"]["training"]["algorithm"]=="dt"
-    expect(page.locator("#wb-run")).to_be_enabled()
-    passed("synthetic model lab actual training/prediction/SHAP, text mining and separated MOPS evidence")
-    expect(page.locator("#wb-news-input")).to_have_value("")
-    page.locator("#wb-news-input").fill("保證獲利，現在馬上買進股票，加入投資群組。")
-    with page.expect_response(lambda r:r.url.endswith("/api/analyze") and r.request.method=="POST") as live_rule:
-        page.locator("#wb-news-live-run").click()
-    assert live_rule.value.ok, live_rule.value.status
-    live_payload=live_rule.value.json()
-    page.locator(".ft-wb-live-rule > summary").click()
-    if live_payload.get("max_score",0)>0:
-        expect(page.locator("#wb-news-live-result")).to_contain_text(str(live_payload["score"])+"/100")
-    else:
-        expect(page.locator("#wb-news-live-result")).to_contain_text("無啟用規則")
-    expect(page.locator("#wb-news-ml-result")).to_contain_text("新聞內容與投資導向分析",timeout=30000)
-    passed("Model Lab displays rule engine and separate live news ML classifier")
+    # Product no longer exposes synthetic Model Lab or demo member pages.
+    assert ctx.request.get(WEB+"/risk-workbench.html").status==404
+    assert ctx.request.get(WEB+"/member-demo.html").status==404
+    page.goto(WEB+"/financial-audit.html?ticker=6505&view=history")
+    expect(page.locator("#ft-live-dashboard")).to_contain_text("台塑化（6505）",timeout=40000)
+    expect(page.locator("#ft-live-dashboard")).to_contain_text("626,159,096")
+    expect(page.locator("#ft-live-dashboard")).to_contain_text("國票證券")
+    expect(page.locator("#ft-live-dashboard")).to_contain_text("9 月合併營業額")
+    expect(page.locator("body")).not_to_contain_text("介面示範")
+    expect(page.locator("footer")).to_contain_text("Mind the GAAP")
+    passed("source-backed 6505 metrics, conference and disclosure content, no synthetic navigation")
     assert not errors, errors
     browser.close()
     print("CORE BROWSER E2E PASSED",flush=True)
