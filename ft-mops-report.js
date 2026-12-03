@@ -427,9 +427,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   renderLiveHealth(company,{live:true,period:liveSelect?.value||null});
  });
  try{
-  const res=await fetch("ft-mops-data.json",{cache:"force-cache"});
-  if(!res.ok)throw Error("HTTP "+res.status);
-  database=await res.json();
+  try{const res=await fetch("ft-mops-data.json",{cache:"force-cache"});if(!res.ok)throw Error("HTTP "+res.status);database=await res.json();}catch(_){database={industries:{}};}
   const params=new URLSearchParams(location.search),wanted=params.get("ticker"),requestedYear=params.get("year"),requestedModel=params.get("model");
   if(/^20[0-9]{2}$/.test(requestedYear||""))year=requestedYear;
   if(["beneish","dechow","source","financial"].includes(requestedModel))tab=requestedModel;
@@ -444,7 +442,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   window.FTCompanies?.load();
   fillCompanies();fillYears();
   $("#ft-year").addEventListener("change",e=>{year=e.target.value;render();});
-  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted)),period:liveSelect?.value||null});
+  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted)&&(params.get("period")||(!requestedYear&&!requestedModel&&params.get("view")!=="history"))),period:liveSelect?.value||null});
  }catch(e){$("#ft-sheet-report").textContent=t("財報快照載入失敗，請重新整理頁面。","Unable to load financial snapshot.");}
 });
 })();
