@@ -73,7 +73,7 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return to_response({"success": False, "error": "Invalid request"}, 400)
-        return job_proxy("POST", "/jobs", {"ticker": body.get("ticker"), "years": body.get("years", 3)})
+        return job_proxy("POST", "/jobs", {"ticker": body.get("ticker"), "period": body.get("period")})
 
     def valid_live_id(job_id):
         import re
