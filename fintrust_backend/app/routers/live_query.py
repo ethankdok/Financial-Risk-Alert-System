@@ -221,6 +221,8 @@ def worker_data(job):
         return {"company": job["company"]}
     if stage == "screen":
         return {"articles": job["news"]["articles"]}
+    if stage in {"disclosures","conferences"}:
+        return {"company":job["company"],"mops_blocked":any(r.get("status")=="blocked" for r in job["periods"]), "disclosures":job.get("disclosures",{})}
     raise ValueError("Unknown stage")
 
 
@@ -238,8 +240,10 @@ def accept(job, lease, output):
             output = {"ok": True, "data": {"status": "source_unavailable", "articles": [], "source": "中央通訊社"}}
         elif stage == "screen":
             job["news"]["articles"] = [{**a, "model_result": {"status": "unavailable"}} for a in job["news"]["articles"]]
-            job.update(state="complete", stage="complete", lease_until=0)
+            job.update(state="ready", stage="disclosures", lease_until=0)
             return job
+        elif stage in {"disclosures","conferences"}:
+            output = {"ok":True,"data":{"status":"source_unavailable","items":[],"mops_blocked":True}}
         else:
             job.update(state="failed", error=output.get("error", "階段未完成"), lease_until=0)
             return job
@@ -263,7 +267,11 @@ def accept(job, lease, output):
         job.update(news=value, stage="screen")
     elif stage == "screen":
         job["news"]["articles"] = value
-        job.update(state="complete", stage="complete")
+        job["stage"] = "disclosures"
+    elif stage == "disclosures":
+        job.update(disclosures=value, stage="conferences")
+    elif stage == "conferences":
+        job.update(conferences=value, state="complete", stage="complete")
     return job
 
 
