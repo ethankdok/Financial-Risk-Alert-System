@@ -11,6 +11,8 @@ const states={
  calculate:()=>t("正在計算八大財務面向與歷年指標…","Calculating financial indicators…"),
  news:()=>t("正在擷取外部財經新聞…","Retrieving financial news…"),
  screen:()=>t("正在執行 Cofacts 新聞辨識模型…","Evaluating news with Cofacts…"),
+ disclosures:()=>t("正在擷取官方重大訊息…","Retrieving official disclosures…"),
+ conferences:()=>t("正在核對法說會及官方文件…","Retrieving investor conferences and documents…"),
  complete:()=>t("正在整理分析結果…","Preparing results…")
 };
 async function api(path,method="GET",body,signal){
@@ -51,7 +53,7 @@ async function run(ticker,{period,signal,onProgress=()=>{}}={}){
   // Do not abort job creation: capture the server ID even if the user cancels during startup.
   let j=await api("","POST",{ticker:String(ticker),period:period||null});id=j.id;
   if(signal?.aborted)return await cancelled();
-  for(let i=0;i<16&&j.state!=="complete";i++){
+  for(let i=0;i<20&&j.state!=="complete";i++){
    if(signal?.aborted)return await cancelled();
    if(j.state==="failed")throw Error(j.error||t("即時分析未完成","Live analysis failed"));
    if(j.state==="cancelled"||j.state==="cancelling")return await cancelled();
@@ -98,6 +100,13 @@ function render(target,j){
   details.appendChild(table([t("指標","Metric"),t("數值","Value")],Object.entries(model).map(([k,v])=>[k,fmt(v)])));card.appendChild(details);scoreRow.appendChild(card);
  }
  root.appendChild(scoreRow);
+ const actions=el("div",null,"ft-snapshot-actions");
+ const feedback=el("p",null,"ft-sheet-meta");feedback.setAttribute("role","status");
+ const excel=el("a",t("下載 Excel 分析報告","Download Excel report"),"ft-btn ft-btn-primary");excel.href=base+"/"+encodeURIComponent(j.id)+"/excel";actions.appendChild(excel);
+ const memberAction=(title,url,body,success)=>{const b=el("button",title,"ft-btn");b.type="button";b.addEventListener("click",async()=>{b.disabled=true;feedback.textContent=t("正在儲存…","Saving…");try{const r=await fetch(url,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(r.status===401){feedback.replaceChildren(el("span",t("請先登入會員。","Please sign in. ")));const a=el("a",t("前往登入","Sign in"),"ft-inline-link");a.href="login.html?next="+encodeURIComponent("financial-audit.html?ticker="+j.ticker+"&period="+j.period);feedback.appendChild(a);return;}if(!r.ok)throw Error("Save failed");feedback.textContent=success;}catch(_){feedback.textContent=t("儲存未完成，請重試。","Could not save. Please retry.");}finally{b.disabled=false;}});actions.appendChild(b);};
+ memberAction(t("儲存分析摘要","Save analysis summary"),"/api/member/analysis-history",{job_id:j.id},t("已儲存至我的分析紀錄。","Saved to My analyses."));
+ memberAction(t("追蹤公司","Follow company"),"/api/member/watchlist",{ticker:j.ticker,alert_enabled:true},t("已加入追蹤公司。","Added to watchlist."));
+ root.append(actions,feedback);
  root.appendChild(el("h3",t("八大財務面向","Eight financial dimensions")));
  const features=Array.isArray(financial.eight_features)?financial.eight_features:[];
  root.appendChild(table([t("面向／指標","Dimension / metric"),j.period,t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,fmt(f.value),f.unit])));
@@ -134,7 +143,17 @@ function render(target,j){
   }else card.appendChild(el("p",m.status==="insufficient_text"?t("文字不足，無法辨識","Insufficient text"):t("模型暫時無法執行","Model unavailable"),"ft-sheet-meta"));
   ns.appendChild(card);
  }
- root.appendChild(ns);target.appendChild(root);
+ root.appendChild(ns);
+ const official=el("section",null,"ft-live-section");official.id="ft-live-official";official.appendChild(el("h3",t("官方重大訊息與法說會","Official disclosures and conferences")));
+ for(const [key,title] of [["disclosures",t("重大訊息","Material disclosures")],["conferences",t("法說會","Investor conferences")]]){
+  const data=j[key]||{},section=el("section",null,"ft-current-news");section.appendChild(el("h4",title));
+  if(key==="disclosures")section.appendChild(el("p",t("每日重大訊息及近 90 日可取得紀錄","Daily disclosures and available records in the past 90 days"),"ft-sheet-meta"));
+  const rows=Array.isArray(data.items)?data.items:[];
+  if(!rows.length)section.appendChild(el("p",data.status==="ok"?t("本次查詢無符合紀錄。","No matching records in this query."):t("本次未取得相關紀錄。","No records retrieved in this query."),"ft-sheet-meta"));
+  for(const r of rows){const card=el("article",null,"ft-mini-card");card.appendChild(sourceLink(r.source_url,r.title));card.appendChild(el("p",[r.date,r.source,r.kind==="conference_announcement"?t("法說會公告","Conference announcement"):r.kind==="conference_listing"?t("法說會資料","Conference listing"):""].filter(Boolean).join(" · "),"ft-sheet-meta"));if(r.text){const d=el("details");d.append(el("summary",t("查看內容","View details")),el("p",r.text));card.appendChild(d);}if(r.document_url)card.appendChild(sourceLink(r.document_url,t("官方簡報／附件","Official presentation / attachment")));section.appendChild(card);}
+  if(data.source_url)section.appendChild(sourceLink(data.source_url,t("官方查詢來源","Official source")));official.appendChild(section);
+ }
+ root.appendChild(official);target.appendChild(root);
 }
 window.FTLiveQuery={run,render};
 })();
