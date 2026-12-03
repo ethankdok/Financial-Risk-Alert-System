@@ -86,14 +86,17 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         import re
         if not re.fullmatch(r"\d{4}",ticker) or not re.fullmatch(r"20\d{2}Q[1-4]",period):
             return to_response({"success":False,"error":"Invalid company or period"},400)
-        return job_proxy("GET","/model/company/"+ticker+"/"+period,timeout=20.0)
+        kind=request.args.get("report_type")
+        if kind not in (None,"annual","quarter") or (kind=="annual" and not period.endswith("Q4")):
+            return to_response({"success":False,"error":"Invalid report type or period"},400)
+        return job_proxy("GET","/model/company/"+ticker+"/"+period+("?report_type="+kind if kind else ""),timeout=20.0)
 
     @blueprint.post("/api/financial/live-query/jobs")
     def start_live_query():
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return to_response({"success": False, "error": "Invalid request"}, 400)
-        return job_proxy("POST", "/jobs", {"ticker": body.get("ticker"), "period": body.get("period")})
+        return job_proxy("POST", "/jobs", {"ticker": body.get("ticker"), "period": body.get("period"), "report_type":body.get("report_type","quarter")})
 
     def valid_live_id(job_id):
         import re
