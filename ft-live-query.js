@@ -43,6 +43,8 @@ async function run(ticker,{period,signal,onProgress=()=>{}}={}){
   e.backendCancelled=confirmed;throw e;
  };
  signal?.addEventListener("abort",cancel,{once:true});
+ const closePage=()=>{if(id&&!finished)navigator.sendBeacon?.(base+"/"+id+"/cancel","");};
+ window.addEventListener("pagehide",closePage);
  try{
   if(signal?.aborted)throw new DOMException("Cancelled before start","AbortError");
   onProgress(states.company());
@@ -63,7 +65,7 @@ async function run(ticker,{period,signal,onProgress=()=>{}}={}){
   if(signal?.aborted||e.name==="AbortError")return await cancelled();
   // A transport failure must not leave a live server task running.
   cancel();if(cancelPromise)await cancelPromise;throw e;
- }finally{signal?.removeEventListener("abort",cancel);}
+ }finally{signal?.removeEventListener("abort",cancel);window.removeEventListener("pagehide",closePage);}
 }
 function table(head,rows){
  const wrapper=el("div",null,"ft-sheet-scroll"),tb=el("table",null,"ft-sheet-table");
@@ -82,14 +84,6 @@ function render(target,j){
  const periods=Array.isArray(j.periods)?j.periods:[],required=j.required_periods||[];
  const statusLabels={available:t("取得成功","Available"),missing:t("查無財報","Not found"),blocked:t("來源拒絕請求","Source refused"),network:t("連線失敗","Network error"),not_attempted:t("未繼續下載","Not attempted"),identity_rejected:t("身分／期間驗證未通過","Identity rejected"),extraction_error:t("解析失敗","Parse error"),missing_fields:t("欄位不足","Missing fields"),timeout_or_error:t("逾時／失敗","Timeout/error")};
  root.appendChild(el("p",j.period+"｜"+(financial.period_basis||"")+"｜"+t("成功取得 ","Available ")+(financial.available_periods||0)+"/"+required.length,"ft-sheet-meta"));
- const choose=el("form",null,"ft-snapshot-actions");const input=el("select");input.setAttribute("aria-label",t("即時財報期間","Live report period"));
- for(let n=Number(j.period.slice(0,4))*4+Number(j.period.slice(-1))-1;n>=2019*4;n--){
-  const p=Math.floor(n/4)+"Q"+(n%4+1),o=el("option",p);o.value=p;input.appendChild(o);
- }
- const latest=el("option",t("最新已申報季度","Latest reported quarter"));latest.value="";input.prepend(latest);input.value=j.period;
- const rerun=el("button",t("查詢指定季度","Query selected quarter"),"ft-btn");rerun.type="submit";
- choose.addEventListener("submit",e=>{e.preventDefault();target.dispatchEvent(new CustomEvent("ft-live-period",{detail:{period:input.value},bubbles:true}));});
- choose.append(input,rerun);root.appendChild(choose);
  const scoreRow=el("div",null,"ft-result-cards");
  for(const [name,model,field,cut] of [["Beneish M-Score",financial.beneish||{},"M_Score",-1.78],["Dechow F-Score",financial.dechow||{},"F_Score",1]]){
   const card=el("section",null,"ft-mini-card");card.append(el("h3",name),el("strong",fmt(model[field])),el("p",model[field]==null?t("所需指標不完整","Required indicators incomplete"):Number(model[field])>cut?t("高於篩檢門檻","Above screening cutoff"):t("未高於篩檢門檻","Not above screening cutoff"),"ft-sheet-meta"));
