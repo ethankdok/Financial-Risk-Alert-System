@@ -309,11 +309,16 @@ with sync_playwright() as pw:
     # Product no longer exposes synthetic Model Lab or demo member pages.
     assert ctx.request.get(WEB+"/risk-workbench.html").status==404
     assert ctx.request.get(WEB+"/member-demo.html").status==404
+    for endpoint in ("card","metrics*","material-events"):
+        page.route("**/api/financial/companies/6505/"+endpoint,lambda route: route.fulfill(status=503,content_type="application/json",body='{"success":false}'))
     page.goto(WEB+"/financial-audit.html?ticker=6505&view=history")
     expect(page.locator("#ft-live-dashboard")).to_contain_text("台塑化（6505）",timeout=40000)
     expect(page.locator("#ft-live-dashboard")).to_contain_text("626,159,096")
     expect(page.locator("#ft-live-dashboard")).to_contain_text("國票證券")
     expect(page.locator("#ft-live-dashboard")).to_contain_text("9 月合併營業額")
+    expect(page.locator("#ft-live-dashboard")).to_contain_text("869.28")
+    expect(page.locator("#ft-narrative-health")).to_contain_text("兩場法說會公告摘要比較")
+    expect(page.locator("#ft-narrative-health")).to_contain_text("Cosine Similarity")
     expect(page.locator("body")).not_to_contain_text("介面示範")
     expect(page.locator("footer")).to_contain_text("Mind the GAAP")
     passed("source-backed 6505 metrics, conference and disclosure content, no synthetic navigation")
