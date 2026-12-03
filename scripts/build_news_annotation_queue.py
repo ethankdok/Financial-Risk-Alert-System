@@ -329,6 +329,56 @@ def reconcile(queue_path: Path, reviews_path: Path, output_path: Path, unresolve
             "inter_annotator_reliability": stats,
             "metrics_note": "Do not compute model metrics before group-disjoint holdout evaluation."}
 
+def prioritize_confusing_cases(queue: Path, output: Path) -> dict:
+    """Supervisor-only ML uncertainty ranking; never creates training labels.
+
+    Bootstrap outputs are deliberately used as *sampling heuristics*, not truth
+    probabilities or evaluation results. Keep this file away from blind reviewers.
+    """
+    import sys
+    project_root = str(Path(__file__).resolve().parents[1])
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+    from news_intelligence import analyze_news
+
+    ranked = []
+    with open_csv(queue) as candidates:
+        for record in candidates:
+            message = (record.get("original_text") or "").strip()
+            if not message:
+                continue
+            response = analyze_news(message)
+            scores = [float(x.get("model_reference_score") or 0) for x in response["signals"]]
+            # Relative closeness to 0.5 is for review scheduling, NOT a calibrated probability.
+            uncertainty = max(0.0, 1.0 - 2.0 * min(abs(x - 0.5) for x in scores))
+            disagreement = any(
+                (float(x["model_reference_score"]) >= 0.8 and len(x["matched_cues"]) == 0)
+                or (float(x["model_reference_score"]) <= 0.2 and len(x["matched_cues"]) > 0)
+                for x in response["signals"]
+            )
+            source_conflict = record.get("source_conflict") == "1"
+            priority = round(uncertainty * 40 + 30 * int(disagreement) + 25 * int(source_conflict), 2)
+            ranked.append({
+                "sample_id": record["sample_id"],
+                "document_id": record["document_id"],
+                "supervisor_priority": priority,
+                "model_uncertainty_rank": round(uncertainty, 4),
+                "model_rule_disagreement": int(disagreement),
+                "source_reply_conflict": int(source_conflict),
+                "investment_signal_reference": round(scores[0], 4),
+                "rumor_signal_reference": round(scores[1], 4),
+                "model_version": response["model_version"],
+                "label_source": "sampling_hint_not_ground_truth",
+            })
+    ranked.sort(key=lambda r: (-r["supervisor_priority"], r["sample_id"]))
+    write_csv(output, list(ranked[0]) if ranked else
+              ["sample_id", "document_id", "supervisor_priority", "model_uncertainty_rank",
+               "model_rule_disagreement", "source_reply_conflict", "investment_signal_reference",
+               "rumor_signal_reference", "model_version", "label_source"], ranked)
+    return {"ranked_count": len(ranked), "output_sha256": file_hash(output),
+            "model_status": "illustrative model prioritization only, not true labels",
+            "workflow": "Assign confusing cases to human review; do not show hints to blind annotators."}
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="FinTrust provenance-first news annotation preparation")
     command = parser.add_subparsers(dest="command", required=True)
@@ -336,12 +386,19 @@ def main() -> None:
     for arg in ("articles", "article-replies", "replies", "output"):
         build.add_argument("--"+arg, type=Path, required=True)
     build.add_argument("--limit", type=int, default=1200)
+    triage = command.add_parser("triage", help="Rank uncertain news for supervisor review; no labels created")
+    triage.add_argument("--queue", type=Path, required=True)
+    triage.add_argument("--output", type=Path, required=True)
     merge = command.add_parser("reconcile", help="Approve only independently matched human review pairs")
     for arg in ("queue","reviews","output","unresolved"):
         merge.add_argument("--"+arg, type=Path, required=True)
     args = parser.parse_args()
-    result = (make_queue(args.articles,args.article_replies,args.replies,args.output,limit=args.limit)
-              if args.command=="cofacts" else reconcile(args.queue,args.reviews,args.output,args.unresolved))
+    if args.command == "cofacts":
+        result = make_queue(args.articles,args.article_replies,args.replies,args.output,limit=args.limit)
+    elif args.command == "triage":
+        result = prioritize_confusing_cases(args.queue, args.output)
+    else:
+        result = reconcile(args.queue,args.reviews,args.output,args.unresolved)
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
 if __name__ == "__main__":
