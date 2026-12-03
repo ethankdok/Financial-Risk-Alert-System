@@ -71,6 +71,8 @@ def required_periods(period):
         needed.add(k)
         if k%4 != 3:
             needed.update((k-4,k-(k%4+1)))
+    # Quarter model needs preceding YTD for the selected quarter, including Q4.
+    if n%4: needed.add(n-1)
     # Latest target first; no downloading dates after the requested period.
     return [f"{k//4}Q{k%4+1}" for k in sorted(needed,reverse=True)]
 
@@ -90,7 +92,9 @@ def expired(job):
 
 
 def public(job):
-    return {k: v for k, v in job.items() if k not in {"lease", "lease_until", "expires_at", "expires_epoch"}}
+    result={k: v for k, v in job.items() if k not in {"lease", "lease_until", "expires_at", "expires_epoch"}}
+    result["periods"]=[{k:v for k,v in r.items() if k!="_model_text"} for r in job.get("periods",[])]
+    return result
 
 
 def valid_id(job_id):
@@ -214,8 +218,10 @@ def worker_data(job):
     if stage == "company":
         return {"ticker": job["ticker"]}
     if stage == "download":
-        return {"company": job["company"], "period": job["required_periods"][job["index"]]}
-    if stage == "calculate":
+        period=job["required_periods"][job["index"]]
+        prior=str(int(job["period"][:4])-1)+job["period"][4:]
+        return {"company":job["company"],"period":period,"include_model_text":period in {job["period"],prior}}
+    if stage in {"calculate","model"}:
         return {"company": job["company"], "period": job["period"], "periods": job["periods"]}
     if stage == "news":
         return {"company": job["company"]}
@@ -236,6 +242,8 @@ def accept(job, lease, output):
             per = job["required_periods"][job["index"]]
             output = {"ok": True, "data": {"code": job["ticker"], "period": per, "scope": "cr",
                 "status": "timeout_or_error", "source_url": "https://mops.twse.com.tw/"}}
+        elif stage == "model":
+            output={"ok":True,"data":[]}
         elif stage == "news":
             output = {"ok": True, "data": {"status": "source_unavailable", "articles": [], "source": "中央通訊社"}}
         elif stage == "screen":
@@ -262,7 +270,10 @@ def accept(job, lease, output):
         if job["index"] >= len(job["required_periods"]):
             job["stage"] = "calculate"
     elif stage == "calculate":
-        job.update(financial=value, stage="news")
+        job.update(financial=value, stage="model")
+    elif stage == "model":
+        job.update(risk_models=value,stage="news")
+        for r in job["periods"]:r.pop("_model_text",None)
     elif stage == "news":
         job.update(news=value, stage="screen")
     elif stage == "screen":
@@ -336,12 +347,34 @@ def runtime_health():
         model_ready = screen("保證獲利，現在馬上買進股票，加入投資群組。").get("status") == "screened"
     except (ImportError, OSError, ValueError):
         model_ready = False
-    return {"cases_runtime": source_ready, "cofacts_runtime": model_ready}
+    from app.services.dual_model import runtime_ready
+    return {"cases_runtime": source_ready, "cofacts_runtime": model_ready,"dual_runtime":runtime_ready()}
 
 
 @router.get("/health")
 async def live_query_health():
     return await asyncio.to_thread(runtime_health)
+
+
+@router.post("/model/predict")
+async def raw_model_prediction(request: Request):
+    from app.services.dual_model import core
+    if int(request.headers.get("content-length","0") or "0")>16384:
+        raise HTTPException(413,"Input too large")
+    try:
+        body=await request.body()
+        if len(body)>16384:raise HTTPException(413,"Input too large")
+        payload=json.loads(body)
+        return await asyncio.to_thread(core(),payload)
+    except (OSError,ImportError):raise HTTPException(503,"Model unavailable")
+    except ValueError as exc:raise HTTPException(getattr(exc,"code",422),str(exc))
+
+
+@router.get("/model/company/{ticker}/{period}")
+async def archived_company_prediction(ticker:str,period:str):
+    if not re.fullmatch(r"\d{4}",ticker) or not re.fullmatch(r"20\d{2}Q[1-4]",period):raise HTTPException(400,"Invalid company or period")
+    from app.services.dual_model import company_models
+    return {"risk_models":await asyncio.to_thread(company_models,ticker,period)}
 
 
 @router.post("/jobs")
