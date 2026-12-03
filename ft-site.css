@@ -262,7 +262,7 @@ body.ft-app{margin:0;background:var(--ft-bg);color:var(--ft-ink);font-family:"No
 @media(max-width:650px){.ft-app .ft-demo-shell{padding:15px}.ft-app .ft-demo-scores{grid-template-columns:1fr}.ft-app .ft-member-demo-tabs{gap:0}}
 
 
-/* Four first-level tabs; no verification dropdown. */
+/* Main verification links plus a clearly separated research Model Lab; no verification dropdown. */
 .ft-app .ft-top-nav{gap:5px}
 .ft-app .ft-nav-link{font-size:14px;padding:11px 12px}
 @media (min-width:681px) and (max-width:990px){
@@ -425,3 +425,10 @@ body.ft-app{
 .ft-app .ft-brand-mark{display:block;width:174px;height:auto;aspect-ratio:1300/283;object-fit:contain}
 @media(max-width:760px){.ft-app .ft-brand-mark{width:150px}}
 @media(max-width:375px){.ft-app .ft-brand-mark{width:134px}}
+
+/* Research-only navigation item: visibly separate from live verification services. */
+.ft-app .ft-nav-link.ft-nav-lab{color:#426677;border:1px solid #d8e5e7;background:rgba(235,245,245,.58);padding:9px 12px;font-size:13px}
+.ft-app .ft-nav-link.ft-nav-lab:hover,.ft-app .ft-nav-link.ft-nav-lab[aria-current=page]{background:#e0eeee;color:#15394d}
+.ft-app .ft-wb-live-rule{border-top:1px solid #d9e6e8;margin-top:19px;padding-top:16px}
+.ft-app .ft-wb-live-rule h3{margin:0 0 6px}
+.ft-app .ft-wb-news-actions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}

@@ -33,6 +33,7 @@
       ["home","index.html","nav.home"],
       ["integrated","analysis.html","nav.newsVerification"],
       ["audit","financial-audit.html","nav.companyHealth"],
+      ["workbench","risk-workbench.html","nav.modelLab"],
       ["member","member.html","nav.member"]
     ];
     var main=node("div",null,"ft-head-inner");
@@ -45,6 +46,7 @@
     links.forEach(function(item){
       var a=node("a",window.FTLocale?.t?.(item[2])||item[2],"ft-nav-link");
       a.href=item[1];a.setAttribute("data-i18n",item[2]);
+      if(item[0]==="workbench")a.classList.add("ft-nav-lab");
       if(current===item[0])a.setAttribute("aria-current","page");
       nav.appendChild(a);
     });
