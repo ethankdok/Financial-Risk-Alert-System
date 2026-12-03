@@ -80,6 +80,7 @@
       matched.name,matched.fullName,matched.ticker,matched.ticker+" "+matched.name
     ].some(function(v){return String(v||"").trim().normalize("NFKC").replace(/\s+/g,"")===q.normalize("NFKC").replace(/\s+/g,"");}));
     var intent=alone?"audit":detectIntent(q);
+    if(!ticker&&intent==="audit"&&q.length>20)intent="integrated";
     var target=intent==="audit"?"financial-audit.html":"analysis.html";
     try{if(!alone)sessionStorage.setItem("ft:pending-query",q);else sessionStorage.removeItem("ft:pending-query");}catch(e){}
     var params=new URLSearchParams();
@@ -445,7 +446,7 @@
     var launched=false;
     function launchFromHome(){
       if(launched||!p.query)return;
-      if(mode.value!=="text"&&!ticker.value.trim()){status(L("請先填入公司代號，再執行查核。","Please enter the company ticker before running verification."));return;}
+      if(mode.value==="claim"&&!ticker.value.trim()){status(L("核對具體財務數字時請先選擇公司。","Select a company to verify a financial claim."));return;}
       launched=true;
       runWorkflow(mode.value,ticker.value.trim(),query.value.trim(),result,button);
     }
