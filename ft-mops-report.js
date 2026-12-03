@@ -41,7 +41,7 @@ const dechow=[
 let database=null,company="6505",year="2025",tab="financial";
 
 let healthRequest=0;
-async function renderLiveHealth(ticker,{live=false}={}){
+async function renderLiveHealth(ticker,{live=false,period=null}={}){
  const container=$("#ft-live-dashboard");if(!container)return;
  const seq=++healthRequest;
  const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
@@ -57,7 +57,7 @@ async function renderLiveHealth(ticker,{live=false}={}){
   if(live&&livePanel&&window.FTLiveQuery){
    livePanel.appendChild(el("p",t("正在建立即時財報分析任務…","Starting on-demand financial analysis…"),"ft-sheet-meta"));
    try{
-    const job=await window.FTLiveQuery.run(ticker,{signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
+    const job=await window.FTLiveQuery.run(ticker,{period,signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
     if(seq!==healthRequest||signal?.aborted)return;
     window.FTLiveQuery.render(livePanel,job);
    }catch(e){
@@ -66,7 +66,7 @@ async function renderLiveHealth(ticker,{live=false}={}){
     if(signal?.aborted||e.name==="AbortError")throw e;
     livePanel.replaceChildren(el("p",t("即時分析未完成：","On-demand analysis did not complete: ")+e.message,"ft-home-muted"));
     const retry=el("button",t("重新執行即時分析","Retry live analysis"),"ft-btn");
-    retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true}));livePanel.appendChild(retry);
+    retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true,period}));livePanel.appendChild(retry);
    }
   }
   if(seq!==healthRequest||signal?.aborted)return;
@@ -408,6 +408,7 @@ function fillYears(){
 }
 document.addEventListener("DOMContentLoaded",async()=>{
  if(!$("#ft-sheet-report"))return;
+ $("#ft-live-query-report")?.addEventListener("ft-live-period",e=>renderLiveHealth(company,{live:true,period:e.detail?.period||null}));
  try{
   const res=await fetch("ft-mops-data.json",{cache:"force-cache"});
   if(!res.ok)throw Error("HTTP "+res.status);
