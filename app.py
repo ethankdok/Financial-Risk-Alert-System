@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import json
 import time
@@ -602,17 +603,31 @@ def member_watchlist_add():
     member = current_member()
     data = request.get_json(silent=True) or {}
     ticker = str(data.get("ticker", "")).strip()
-    # Same canonical company list the frontend selectors use (FastAPI /companies).
+    if not re.fullmatch(r"\d{4,6}",ticker):
+        return jsonify({"error":"公司代號不正確"}),400
+    # Preserve the established registry and expand to the official listed/OTC roster.
+    name = None
+    directory_failed = False
     try:
-        supported = {str(item.get("ticker")) for item in _as_list(FinTrustClient().companies(), "companies")}
-    except FinTrustClientError as exc:
-        return jsonify({"error": "公司清單暫時無法讀取，請稍後再試", "detail": exc.detail}), 503
-    if ticker not in supported:
-        return jsonify({"error": "此公司代號不在 FinTrust 支援的台股半導體公司清單中"}), 400
+        name = next((str(item.get("name") or ticker) for item in _as_list(FinTrustClient().companies(),"companies") if str(item.get("ticker"))==ticker),None)
+    except FinTrustClientError:
+        directory_failed = True
+    if not name:
+        from company_directory import _get_directory
+        for market in ("listed","otc"):
+            try:
+                rows,_ = _get_directory(market)
+                name = next((r["name"] for r in rows if r["ticker"]==ticker),None)
+                if name:
+                    break
+            except (OSError,ValueError):
+                directory_failed = True
+    if not name:
+        return jsonify({"error":"公司名錄暫時無法確認" if directory_failed else "查無此上市櫃公司"}),503 if directory_failed else 400
     now = utc_now_str()
     item = repository.upsert_watchlist_item(member["uid"], {
         "ticker": ticker,
-        "company_name": data.get("company_name"),
+        "company_name": name,
         "alert_enabled": bool_int(data.get("alert_enabled"), 1),
         "created_at": now,
         "updated_at": now,
@@ -906,11 +921,39 @@ def official_evidence_browser():
 @member_required
 def member_analysis_history():
     member = current_member()
-    return jsonify({
-        "items": [],
-        "notifications": repository.list_notification_history(member["uid"], limit=20),
-        "message": "會員個人分析歷史尚未持久化；目前僅顯示通知歷史，不提供假分析紀錄。",
-    })
+    return jsonify({"items":repository.list_member_analyses(member["uid"],limit=50)})
+
+
+@app.post("/api/member/analysis-history")
+@member_required
+def save_member_analysis():
+    member=current_member()
+    body=request.get_json(silent=True) or {}
+    job_id=str(body.get("job_id") or "")
+    if not re.fullmatch(r"[0-9a-f]{48}",job_id):
+        return jsonify({"error":"分析紀錄不存在"}),400
+    try:
+        job=FinTrustClient().request("GET","/api/v1/financial/live-query/jobs/"+job_id)
+    except FinTrustClientError as exc:
+        return jsonify({"error":"分析紀錄已過期或暫時無法取得"}),exc.status_code or 503
+    if job.get("state")!="complete":
+        return jsonify({"error":"分析尚未完成"}),409
+    f=job.get("financial") or {}
+    # Save only the server-derived summary, not submitted news text or arbitrary client payloads.
+    record={"id":job_id,"ticker":job["ticker"],"company_name":(job.get("company") or {}).get("name",job["ticker"]),
+        "period":job["period"],"basis":f.get("period_basis"),"m_score":(f.get("beneish") or {}).get("M_Score"),
+        "f_score":(f.get("dechow") or {}).get("F_Score"),"saved_at":utc_now_str()}
+    return jsonify({"item":repository.save_member_analysis(member["uid"],record)}),201
+
+
+@app.delete("/api/member/analysis-history/<job_id>")
+@member_required
+def delete_member_analysis(job_id):
+    if not re.fullmatch(r"[0-9a-f]{48}",job_id):
+        return jsonify({"error":"分析紀錄不存在"}),404
+    if not repository.delete_member_analysis(current_member()["uid"],job_id):
+        return jsonify({"error":"分析紀錄不存在"}),404
+    return jsonify({"success":True})
 
 
 def _load_research_json(name: str) -> dict[str, Any] | None:
