@@ -485,3 +485,24 @@ body.ft-app{
 @media(max-width:1100px){.ft-app .ft-section-layout{grid-template-columns:180px minmax(0,1fr);gap:20px;width:calc(100% - 36px)}}
 @media(max-width:820px){.ft-app .ft-section-layout{display:flex;flex-direction:column;gap:12px;width:calc(100% - 28px)}.ft-app .ft-section-sidebar{top:var(--ft-header-offset,70px);z-index:19;overflow:visible;width:100%;max-height:none;align-self:auto}.ft-app .ft-section-sidebar nav{padding:7px 8px;box-shadow:0 3px 9px #173d4c0a}.ft-app .ft-section-nav-title{display:none}.ft-app #ft-section-links{display:flex;overflow-x:auto;gap:3px;scrollbar-width:thin}.ft-app #ft-section-links a{white-space:nowrap;border-left:0;border-bottom:3px solid transparent;border-radius:7px;padding:7px 10px;font-size:12px}.ft-app #ft-section-links a[aria-current=location]{border-bottom-color:#245c70}.ft-app .ft-section-content{width:100%}}
 @media(prefers-reduced-motion:reduce){.ft-app .ft-external-evidence>summary::before{transition:none}}
+
+.ft-app .ft-risk-needle{transform-origin:150px 138px;animation:ft-risk-sweep 1.15s cubic-bezier(.2,.75,.25,1) both}
+@keyframes ft-risk-sweep{from{transform:rotate(0deg)}to{transform:rotate(var(--ft-needle-angle))}}
+.ft-app .ft-animated-marker{animation:ft-marker-sweep .9s cubic-bezier(.2,.75,.25,1) both}
+@keyframes ft-marker-sweep{from{left:0}to{left:var(--ft-marker-target)}}
+.ft-app .ft-dual-model{margin-top:24px}
+.ft-app .ft-dual-feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.ft-app .ft-model-classification.ft-model-alert strong{color:#a64b3c}
+.ft-app .ft-model-classification.ft-model-neutral strong{color:#276853}
+.ft-app .ft-grade-grid{display:grid;gap:8px;margin:12px 0}
+.ft-app .ft-grade-row{display:grid;grid-template-columns:minmax(0,1fr) 65px 18px;gap:8px;align-items:center}
+.ft-app .ft-grade-label{display:flex;flex-direction:column;min-width:0;font-size:12px;overflow-wrap:anywhere}
+.ft-app .ft-grade-label small{color:var(--ft-soft);font-variant-numeric:tabular-nums}
+.ft-app .ft-grade-meter{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.ft-app .ft-grade-meter span{height:9px;border-radius:3px;background:#e3e8eb}
+.ft-app .ft-grade-meter .ft-grade-0{background:#88a8b8}
+.ft-app .ft-grade-meter .ft-grade-1{background:#c6a26b}
+.ft-app .ft-grade-meter .ft-grade-2{background:#b77a65}
+.ft-app .ft-grade-value{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.ft-app .ft-dual-feature-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.ft-app .ft-risk-needle,.ft-app .ft-animated-marker{animation:none}}
