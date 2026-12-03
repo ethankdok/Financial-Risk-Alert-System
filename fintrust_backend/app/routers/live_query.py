@@ -231,7 +231,16 @@ def accept(job, lease, output):
 
 def cancel_change(job):
     if job["state"] not in TERMINAL:
-        job.update(cancel_requested=True, state="cancelled", stage="cancelled", lease_until=0)
+        if job["state"] in {"running", "cancelling"}:
+            job.update(cancel_requested=True, state="cancelling")
+        else:
+            job.update(cancel_requested=True, state="cancelled", stage="cancelled", lease_until=0)
+    return job
+
+
+def finish_cancelled(job, lease):
+    if job.get("lease") == lease and job.get("cancel_requested"):
+        job.update(state="cancelled", stage="cancelled", lease_until=0)
     return job
 
 
@@ -256,8 +265,8 @@ async def execute(job, request):
         try:
             while proc.returncode is None:
                 await asyncio.sleep(0.8)
-                current = await asyncio.to_thread(get, job["id"])
-                if current["state"] == "cancelled" or current.get("lease") != job["lease"]:
+                current = await asyncio.wait_for(asyncio.to_thread(get, job["id"]), timeout=6)
+                if current["cancel_requested"] or current.get("lease") != job["lease"]:
                     return None
                 if await request.is_disconnected():
                     await asyncio.to_thread(mutate, job["id"], cancel_change)
@@ -293,8 +302,8 @@ async def advance(job_id: str, request: Request):
         return public(job)
     try:
         result = await execute(job, request)
-    except (OSError, ValueError, HTTPException):
+    except (OSError, ValueError, HTTPException, TimeoutError):
         result = {"ok": False, "error": "資料處理失敗"}
     if result is None:
-        return public(await asyncio.to_thread(get, job_id))
-    return public(await asyncio.to_thread(mutate, job_id, lambda j: accept(j, job["lease"], result)))
+        return public(await asyncio.to_thread(mutate, job_id, lambda j: finish_cancelled(j, job["lease"])))
+    return public(await asyncio.to_thread(mutate, job_id, lambda j: finish_cancelled(j, job["lease"]) if j.get("cancel_requested") else accept(j, job["lease"], result)))
