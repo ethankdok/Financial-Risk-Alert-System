@@ -140,8 +140,10 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         import re
         if not re.fullmatch(r"\d{4,6}",ticker):
             return to_response({"success":False,"error":"Invalid ticker"},400)
-        from company_evidence_archive import historical_card
-        return to_response({"success":True,"data":historical_card(ticker)})
+        from company_evidence_archive import historical_card, archived_news
+        card=historical_card(ticker)
+        card["related_news"]=archived_news(ticker)
+        return to_response({"success":True,"data":card})
 
     @blueprint.get("/api/financial/companies/<ticker>/card")
     def frontend_card(ticker: str):
