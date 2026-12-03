@@ -54,13 +54,36 @@ function officialCompare(target,ticker){
   }catch(err){result.textContent="文字比較未完成："+err.message;}finally{clearTimeout(timer);btn.disabled=false;}
  });
 }
+function pairComparison(target,archived){
+ const wrap=el("section",null,"ft-live-section");
+ wrap.appendChild(el("h3",t("公告與文件文字比較","Disclosure and document comparison")));
+ const output=el("div"),form=el("form",null,"ft-field"),a=el("textarea",null,"ft-textarea"),b=el("textarea",null,"ft-textarea");
+ a.placeholder=t("前期公告或文件內容","Prior document");b.placeholder=t("本期公告或文件內容","Current document");
+ a.setAttribute("aria-label",a.placeholder);b.setAttribute("aria-label",b.placeholder);a.maxLength=b.maxLength=20000;a.rows=b.rows=4;
+ function draw(d,initial){
+  output.replaceChildren();
+  if(initial)output.appendChild(el("p",d.scope+"｜"+d.periods.join(" → "),"ft-sheet-meta"));
+  output.appendChild(sheet([t("指標","Metric"),t("數值","Value")],[["JSD",num(d.jsd)],["Cosine Similarity",num(d.cosine)],[t("前期／本期詞數","Prior / current tokens"),d.token_counts.join(" / ")]]));
+  output.appendChild(sheet([t("詞彙","Term"),t("前期","Prior"),t("本期","Current"),t("比例差","Change")],d.terms.map(r=>[r.term,r.prior,r.current,num(r.change)])));
+  output.appendChild(el("p",t("以上數值比較所顯示的文字；不套用全文法說會風險門檻。","Values compare the displayed text; full-transcript risk thresholds do not apply."),"ft-sheet-meta"));
+  if(initial){d.sources.forEach((url,i)=>{if(url){const link=el("a",d.periods[i]+" "+t("公告來源","Disclosure source"),"ft-inline-link");link.href=url;link.target="_blank";link.rel="noopener noreferrer";output.appendChild(link);}});}
+ }
+ if(archived){a.value=archived.texts[0];b.value=archived.texts[1];draw(archived,true);}
+ const btn=el("button",t("執行文字比較","Compare text"),"ft-btn ft-btn-primary");btn.type="submit";form.append(a,b,btn);
+ form.addEventListener("submit",async e=>{e.preventDefault();if(!a.value.trim()||!b.value.trim()){output.textContent=t("請提供兩份文字","Enter both texts");return;}
+  const ctl=new AbortController(),p=window.FTProcessing?.begin(t("正在比較文字分布…","Comparing text distributions…"),{controller:ctl});btn.disabled=true;
+  try{const r=await fetch("/api/financial/text-comparison",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prior:a.value,current:b.value}),signal:ctl.signal});const payload=await r.json();if(!r.ok||!payload.success)throw Error("Comparison failed");if(!ctl.signal.aborted)draw(payload.data,false);}
+  catch(e){if(!ctl.signal.aborted)output.textContent=t("文字比較未完成，請重試。","Comparison could not be completed. Please retry.");}
+  finally{btn.disabled=false;window.FTProcessing?.finish(p);}
+ });wrap.append(output,form);target.appendChild(wrap);
+}
 function display(target,card,ticker){
  target.replaceChildren();
  const n=card?.narrative_shift;
  const heading=el("div",null,"ft-panel-heading");heading.appendChild(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")));
  target.appendChild(heading);
  if(!n||!n.metrics||!Object.values(n.metrics).some(v=>typeof v==="number")){
-  officialCompare(target,ticker);return;
+  pairComparison(target,card?.announcement_comparison);officialCompare(target,ticker);return;
  }
  const meta=el("div",null,"ft-narrative-meta");
  meta.appendChild(el("strong",(card.company_name||ticker)+"（"+ticker+"）"));
@@ -100,6 +123,7 @@ function display(target,card,ticker){
   });
  }
  target.appendChild(details);
+ pairComparison(target,card?.announcement_comparison);
  officialCompare(target,ticker);
  target.appendChild(el("p",t("JSD 反映不同期間文字分布差異，Cosine 反映文字相似度；兩者均不是舞弊或財報不實機率。未通過品質門檻時不進行風險判定。","JSD measures distribution shifts and cosine measures text similarity. Neither is fraud probability. When quality requirements are not met, no risk judgement is made."),"ft-sheet-meta"));
 }
@@ -124,5 +148,5 @@ async function show(ticker){
   target.appendChild(el("p",t("目前無法取得這家公司的文字比較結果。","Text comparison is currently unavailable for this company."),"ft-home-muted"));
  }finally{clearTimeout(timer);}
 }
-window.FTNarrative={show,renderFromCard:display,officialCompare};
+window.FTNarrative={show,renderFromCard:display,officialCompare,pairComparison};
 })();
