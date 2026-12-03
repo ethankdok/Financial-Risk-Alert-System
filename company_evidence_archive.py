@@ -73,9 +73,9 @@ def historical_card(ticker):
                 "debt_ratio":ratio(raw.get("TL_t"),raw.get("TA_t")),
                 "current_ratio":ratio(raw.get("CA_t"),raw.get("CL_t")),
             }
-        definitions=[("revenue","營業收入","千元"),("net_income","本期淨利","千元"),
+        definitions=[("revenue","營業收入","千元"),("net_income","繼續營業單位淨利","千元"),
             ("operating_cash_flow","營業現金流","千元"),("revenue_growth_yoy","營收年增率","%"),
-            ("gross_margin","毛利率","%"),("net_margin","淨利率","%"),
+            ("gross_margin","毛利率","%"),("net_margin","繼續營業淨利率","%"),
             ("debt_ratio","負債比率","%"),("current_ratio","流動比率","%")]
         values={y:metrics(r) for y,r in co["years"].items()}
         for code,label,unit in definitions:
@@ -95,7 +95,7 @@ def historical_card(ticker):
         for k in ("material_events","investor_conferences"):
             card[k]=[{**r,"source_url":official["source_url"],"source_name":"臺灣證券交易所",
                 "status":"archived","document_extract_status":"metadata_only","source_scope":"歷史公告索引"}
-                for r in official[k]]
+                for r in sorted(official[k],key=lambda x:x.get("event_date") or x.get("conference_date"),reverse=True)]
     if len(card["investor_conferences"])>=2:
         from text_comparison import compare_texts
         prior,current=sorted(card["investor_conferences"],key=lambda r:r["conference_date"])[-2:]
