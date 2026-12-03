@@ -62,6 +62,9 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         try:
             active = client or FinTrustClient(timeout_seconds=timeout)
             result = active.request(method, "/api/v1/financial/live-query" + path, json_body=body)
+            if isinstance(result,dict) and result.get("state")=="complete":
+                from company_evidence_archive import enrich_job
+                result=enrich_job(result)
             response = to_response({"success": True, "data": result})
             response.headers["Cache-Control"] = "no-store"
             return response
@@ -109,6 +112,8 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
             job = get_client().request("GET","/api/v1/financial/live-query/jobs/"+job_id)
             if job.get("state") != "complete":
                 return to_response({"success":False,"error":"分析尚未完成"},409)
+            from company_evidence_archive import enrich_job
+            job=enrich_job(job)
             from live_query_export import build_workbook
             return send_file(build_workbook(job), as_attachment=True,
                 download_name=f'{job["ticker"]}_{job["period"]}_FinTrust.xlsx',
@@ -129,6 +134,14 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
             return to_response({"success": True, "data": get_client().companies()})
         except FinTrustClientError as exc:
             return handle_error(exc)
+
+    @blueprint.get("/api/financial/companies/<ticker>/historical-evidence")
+    def historical_evidence(ticker):
+        import re
+        if not re.fullmatch(r"\d{4,6}",ticker):
+            return to_response({"success":False,"error":"Invalid ticker"},400)
+        from company_evidence_archive import historical_card
+        return to_response({"success":True,"data":historical_card(ticker)})
 
     @blueprint.get("/api/financial/companies/<ticker>/card")
     def frontend_card(ticker: str):
