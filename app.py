@@ -1368,7 +1368,9 @@ def clear_audit_logs():
 def news_intelligence_api():
     """Classify investment-persuasion and rumor cues; truth needs separate evidence."""
     from news_intelligence import analyze_news
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"success": False, "error": "Provide a JSON object with a text field."}), 422
     try:
         return jsonify(analyze_news(payload.get("text", "")))
     except ValueError as exc:
