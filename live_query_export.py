@@ -62,6 +62,12 @@ def build_workbook(job):
     for title,key in (("重大訊息","disclosures"),("法說會","conferences")):
         d=job.get(key) or {}
         add(title,["日期","來源","主旨","摘要","證據類型","官方網址","文件網址","公告詳細來源","簡報索引"],[[r.get(k) for k in ("date","source","title","text","kind","source_url","document_url","reference_url","presentation_index")] for r in d.get("items",[])],[18,23,45,65,25,65,65])
+    models=job.get("risk_models") or []
+    if models:
+        add("財報分類模型",["期間","模型","分類","特徵來源","實際觀測數","總特徵數","狀態"],
+            [[job.get("period"),r.get("model") or r.get("report_type"),r.get("prediction"),r.get("source"),r.get("observed_feature_count"),r.get("feature_count"),r.get("status")] for r in models])
+        add("分類模型特徵",["期間","模型","特徵","原始值","分級","是否補值"],
+            [[job.get("period"),r.get("report_type"),k,v,(r.get("adaptive_grades") or {}).get(k+"__grade012"),k in (r.get("imputed_features") or [])] for r in models for k,v in (r.get("features") or {}).items()])
     historic=(job.get("historical_financial") or {}).get("scores",[])
     if historic:
         add("歷史異常分數",["期間","M-Score","F-Score"],[[r["period"],r.get("m_score"),r.get("f_score")] for r in historic])
