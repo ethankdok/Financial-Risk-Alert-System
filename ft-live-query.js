@@ -9,6 +9,7 @@ const states={
  company:()=>t("正在核對上市櫃公司資料…","Verifying official company directory…"),
  download:j=>t("正在下載與解析 "+j.required_periods[j.index]+" 合併 XBRL（"+(j.index+1)+"/"+j.required_periods.length+"）…","Downloading and parsing "+j.required_periods[j.index]+" XBRL ("+(j.index+1)+"/"+j.required_periods.length+")…"),
  calculate:()=>t("正在計算八大財務面向與歷年指標…","Calculating financial indicators…"),
+ model:()=>t("正在進行特徵離散化及 DT／SVM 風險辨識…","Grading features and evaluating DT/SVM risk…"),
  news:()=>t("正在擷取外部財經新聞…","Retrieving financial news…"),
  screen:()=>t("正在執行 Cofacts 新聞辨識模型…","Evaluating news with Cofacts…"),
  disclosures:()=>t("正在擷取官方重大訊息…","Retrieving official disclosures…"),
@@ -79,6 +80,37 @@ function hrefSafe(url){
  try{const u=new URL(url);return u.protocol==="https:"?u.href:null;}catch(_){return null;}
 }
 function sourceLink(url,label){const href=hrefSafe(url);if(!href)return el("span",label);const a=el("a",label,"ft-inline-link");a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;}
+function renderModels(target,models,period){
+ const valid=(Array.isArray(models)?models:[]).filter(m=>m.status==="ok");
+ if(!valid.length)return false;
+ const block=el("section",null,"ft-live-section ft-dual-model");block.id="ft-dual-model-risk";block.dataset.ftSection="財報分類模型";block.dataset.ftSectionEn="Financial classification";
+ block.appendChild(el("h3",t("財報異常模型辨識","Financial anomaly classification")));
+ const cards=el("div",null,"ft-result-cards"),details=el("div",null,"ft-dual-feature-grid");
+ const labels={operating_margin:"營業利益率",debt_ratio:"負債比率",cash_conversion_ratio:"現金轉換比率",Significant_Estimates:"重大會計估計",Foreign_Currencies:"外幣換算",Revenue_Recognition:"收入認列",Auditor_Report:"會計師報告",M_Score:"M-Score",F_Score:"F-Score"};
+ for(const m of valid){
+  const annual=m.report_type==="annual",flag=m.prediction==="Y",name=annual?t("年報 Decision Tree","Annual Decision Tree"):t("季報 SVM","Quarterly SVM");
+  const card=el("section",null,"ft-mini-card ft-model-classification "+(flag?"ft-model-alert":"ft-model-neutral"));
+  card.append(el("h4",name),el("strong",flag?t("異常風險警示","Anomaly risk flag"):t("未觸發模型警示","No model flag")),el("p",(m.reporting_period||period)+" · "+(m.source==="archived_research_features"?t("歷史特徵重新推論","Inference on archived features"):t("本次財報特徵","Current filing features")),"ft-sheet-meta"),el("p",t("實際觀測特徵：","Measured features: ")+m.observed_feature_count+"/"+m.feature_count,"ft-sheet-meta"));cards.appendChild(card);
+  const section=el("section",null,"ft-fin-explain-card");section.appendChild(el("h4",name+" · "+t("特徵分級","Feature grades")));
+  const grid=el("div",null,"ft-grade-grid");
+  for(const [key,grade] of Object.entries(m.adaptive_grades||{})){
+   const feature=key.replace(/__grade012$/,""),missing=(m.imputed_features||[]).includes(feature),raw=m.features?.[feature];
+   const name=feature.replace(/_(JSD|Cosine)$/,""),metric=feature===name?"":feature.slice(name.length+1);
+   const line=el("div",null,"ft-grade-row"),label=el("span",null,"ft-grade-label");
+   label.append(el("strong",t(labels[name]||name,name)+(metric?" "+metric:"")),el("small",missing?t("訓練規則補值","Training-rule imputation"):fmt(raw)));
+   const meter=el("span",null,"ft-grade-meter");meter.setAttribute("aria-label",String(grade)+" / 2");
+   for(let n=0;n<3;n++)meter.appendChild(el("span",null,n<=grade?"ft-grade-on ft-grade-"+grade:""));
+   line.append(label,meter,el("span",String(grade),"ft-grade-value"));grid.appendChild(line);
+  }
+  section.appendChild(grid);details.appendChild(section);
+ }
+ block.append(cards,details,el("p",t("0／1／2 為模型訓練時的特徵分級，Y／N 為分類結果；不是個別特徵的舞弊機率。","0/1/2 are learned feature grades; Y/N is the classifier output, not a fraud probability."),"ft-sheet-meta"));target.appendChild(block);return true;
+}
+async function archivedModels(ticker,period,signal){
+ const response=await fetch("/api/financial/python/v1/company/"+encodeURIComponent(ticker)+"/"+encodeURIComponent(period),{signal,cache:"no-store"});
+ if(!response.ok)return [];
+ const payload=await response.json();return payload.data?.risk_models||[];
+}
 function render(target,j,{externalTarget=null}={}){
  target.replaceChildren();
  const root=el("section",null,"ft-panel"),company=j.company||{},financial=j.financial||{},news=j.news||{};
@@ -100,7 +132,7 @@ function render(target,j,{externalTarget=null}={}){
    const value=model[field],pad=Math.max(Math.abs(value-cut)*.22,name.startsWith("Beneish")?.35:.2);
    let lo=Math.min(value,cut)-pad,hi=Math.max(value,cut)+pad;if(name.startsWith("Dechow"))lo=Math.max(0,lo);
    const pos=v=>100*(v-lo)/(hi-lo),gauge=el("div",null,"ft-fin-risk-gauge"),scale=el("div",null,"ft-fin-risk-scale"),marker=el("span",null,"ft-fin-risk-marker"),threshold=el("span",null,"ft-fin-risk-cut");
-   scale.style.setProperty("--cut",pos(cut)+"%");marker.style.left=pos(value)+"%";threshold.style.left=pos(cut)+"%";scale.append(marker,threshold);
+   scale.style.setProperty("--cut",pos(cut)+"%");marker.style.left=pos(value)+"%";marker.classList.add("ft-animated-marker");marker.style.setProperty("--ft-marker-target",pos(value)+"%");threshold.style.left=pos(cut)+"%";scale.append(marker,threshold);
    const bounds=el("div",null,"ft-fin-risk-bounds");bounds.append(el("span",fmt(lo)),el("span",t("門檻 ","Cutoff ")+cut),el("span",fmt(hi)));
    gauge.append(scale,bounds,el("p",t("與門檻差距：","Distance from cutoff: ")+(value>cut?"+":"")+fmt(value-cut),"ft-sheet-meta"));card.appendChild(gauge);
   }
@@ -118,6 +150,7 @@ function render(target,j,{externalTarget=null}={}){
  memberAction(t("儲存分析摘要","Save analysis summary"),"/api/member/analysis-history",{job_id:j.id},t("已儲存至我的分析紀錄。","Saved to My analyses."));
  memberAction(t("追蹤公司","Follow company"),"/api/member/watchlist",{ticker:j.ticker,alert_enabled:true},t("已加入追蹤公司。","Added to watchlist."));
  root.append(actions,feedback);
+ renderModels(root,j.risk_models,j.period);
  const features=Array.isArray(financial.eight_features)?financial.eight_features:[];
  const featureArea=el("section",null,"ft-live-section");featureArea.id="ft-current-features";featureArea.dataset.ftSection="當期特徵風險分析";featureArea.dataset.ftSectionEn="Current feature risk analysis";
  featureArea.appendChild(el("h3",t("當期模型特徵分析","Current model feature analysis")));
@@ -190,5 +223,5 @@ function render(target,j,{externalTarget=null}={}){
  }
  (externalTarget||root).appendChild(official);target.appendChild(root);
 }
-window.FTLiveQuery={run,render};
+window.FTLiveQuery={run,render,renderModels,archivedModels};
 })();
