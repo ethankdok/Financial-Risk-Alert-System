@@ -13,17 +13,24 @@ OFFICIAL = {
     "6505": {
         "company_name": "台塑化",
         "material_events": [
-            {"event_date":"2026-10-12","title":"2026 年第 3 季自結合併損益公告","category":"financial_outlook"},
-            {"event_date":"2026-10-12","title":"2026 年 9 月合併營業額公告","category":"revenue_or_orders"},
-            {"event_date":"2026-09-29","title":"擬投資成立台塑中華先進化學股份有限公司","category":"ma_or_investment"},
-            {"event_date":"2026-09-24","title":"取得其他固定資產公告","category":"ma_or_investment"},
+            {"event_date":"2026-10-12","title":"2026 年第 3 季自結合併損益","category":"financial_outlook",
+             "text":"第三季合併營業額約 2,436.54 億元，較第二季增加 33.2%。",
+             "reference_url":"https://www.tenmz.com/stocks/6505/announcements"},
+            {"event_date":"2026-10-12","title":"2026 年 9 月合併營業額","category":"revenue_or_orders",
+             "text":"9 月營收 869.28 億元，年增 65.59%；前九月累計營收 5,886.27 億元，年增 22.03%。",
+             "reference_url":"https://tw.finance.yahoo.com/quote/6505.TW/announcement"},
+            {"event_date":"2026-09-29","title":"擬投資成立台塑中華先進化學股份有限公司","category":"ma_or_investment",
+             "text":"公司公告擬參與投資成立台塑中華先進化學股份有限公司；詳細投資條件以原公告為準。"},
+            {"event_date":"2026-11-27","title":"受邀參加國票證券法人座談會","category":"investor_conference",
+             "text":"預定於 11 月 30 日 14:30 參加國票證券座談會，說明近期營運。",
+             "reference_url":"https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=73d4c8e2-89d0-42fb-9dc2-90acd2aa04c6"},
         ],
         "investor_conferences": [
-            {"conference_date":"2026-09-15","title":"2026 年 9 月法人說明會簡報公告"},
-            {"conference_date":"2026-09-15","title":"受邀參加永豐金證券第三季產業高峰論壇"},
-            {"conference_date":"2026-06-03","title":"2026 年 6 月法人說明會簡報公告"},
-            {"conference_date":"2026-03-12","title":"2026 年 3 月法人說明會簡報公告"},
-            {"conference_date":"2025-11-21","title":"2025 年 11 月法人說明會簡報公告"},
+            {"conference_date":"2026-11-30","title":"國票證券法人座談會","text":"14:30；說明近期營運概況。",
+             "reference_url":"https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=73d4c8e2-89d0-42fb-9dc2-90acd2aa04c6",
+             "presentation_index":"https://finmoconf.diveinvest.net/presentation/6b09595b5daeae5fa81d3b93"},
+            {"conference_date":"2026-09-16","title":"永豐金證券第三季產業高峰論壇","text":"15:40；2026 年 9 月 15 日公告受邀參加。",
+             "reference_url":"https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=bdef6b43-07fd-417f-b9c5-24115a69e38a"},
         ],
         "source_url": TWSE_6505,
     },
@@ -106,7 +113,7 @@ def enrich_job(job):
         if not original.get("items") and card[archive_key]:
             result[key]={**original,"items":[{"date":r[date_key],"title":r["title"],"source_url":r["source_url"],
                 "source":r["source_name"],"kind":"archived_disclosure" if key=="disclosures" else "archived_conference",
-                "source_scope":"歷史公告索引"} for r in card[archive_key]],"archive_used":True}
+                "source_scope":"歷史公告索引","text":r.get("text"),"reference_url":r.get("reference_url"),"presentation_index":r.get("presentation_index")} for r in card[archive_key]],"archive_used":True}
     if card["annual_scores"]:
         result["historical_financial"]={"company_name":card["company_name"],"scores":card["annual_scores"]}
     return result
