@@ -18,7 +18,32 @@ traffic(){ gc run services update-traffic "$1" --region="$REGION" --to-revisions
 health(){ curl -fsS --max-time 45 "$1/health" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("status")=="ok",x; print("PASS health")'; }
 check_web_store(){ curl -fsS --max-time 45 "$1/health" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x.get("status")=="ok" and x.get("datastore_backend")=="firestore", "Flask is not using production Firestore"; print("PASS Firestore")'; }
 assert_env(){
-  gc run services describe "$1" --region="$REGION" --format=json | python3 -c 'import sys,json; d=json.load(sys.stdin); env={e["name"]:e.get("value") for e in d["spec"]["template"]["spec"]["containers"][0].get("env",[])}; pairs=[x.split("=",1) for x in sys.argv[1:]]; assert all(env.get(k)==v for k,v in pairs), "Production environment differs from expected; inspect existing service without disclosing secrets"' "${@:2}"
+  gc run revisions describe "$1" --region="$REGION" --format=json | python3 -c 'import sys,json; d=json.load(sys.stdin); env={e["name"]:e.get("value") for e in d["spec"]["containers"][0].get("env",[])}; pairs=[x.split("=",1) for x in sys.argv[1:]]; bad=[k for k,v in pairs if env.get(k)!=v]; assert not bad, "Serving revision environment differs: "+", ".join(bad)' "${@:2}"
+}
+assert_template_compatible(){
+  # gcloud run deploy inherits the latest service template, not necessarily the serving revision.
+  # Compare environment references and critical runtime settings without printing their values.
+  python3 - "$PROJECT" "$REGION" "$1" "$2" "${3:-}" <<'PY'
+import json, subprocess, sys
+project, region, service, revision, ignored_env = sys.argv[1:]
+def get(kind, name):
+    return json.loads(subprocess.check_output(["gcloud","run",kind,"describe",name,"--project="+project,"--region="+region,"--format=json"]))
+current = get("services", service)["spec"]["template"]["spec"]
+serving = get("revisions", revision)["spec"]
+def environment(spec):
+    return {e["name"]: e for e in spec["containers"][0].get("env",[]) if e["name"] != ignored_env}
+a, b = environment(current), environment(serving)
+bad = [k for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)]
+if bad:
+    raise SystemExit("STOP: latest template and serving revision differ in environment keys: "+", ".join(bad))
+for k in ("serviceAccountName","containerConcurrency","timeoutSeconds","volumes"):
+    if current.get(k) != serving.get(k):
+        raise SystemExit("STOP: latest template and serving revision differ in runtime setting: "+k)
+for k in ("command","args","resources","volumeMounts","ports"):
+    if current["containers"][0].get(k) != serving["containers"][0].get(k):
+        raise SystemExit("STOP: latest template and serving revision differ in container setting: "+k)
+print("PASS template compatibility:", service)
+PY
 }
 preflight(){
   command -v gcloud >/dev/null || die "Run in authenticated Google Cloud Shell"
@@ -26,8 +51,10 @@ preflight(){
   [[ "$(service_url "$WEB")" == "$EXPECTED_WEB" ]] || die "Web service URL differs from original production URL"
   API_URL="$(service_url "$API")"; [[ "$API_URL" == https://* ]] || die "Cannot resolve existing API URL"
   OLD_WEB="$(serving "$WEB")"; OLD_API="$(serving "$API")"
-  assert_env "$WEB" APP_ENV=production FLASK_DATASTORE_BACKEND=firestore FINTRUST_API_BASE_URL="$API_URL"
-  assert_env "$API" APP_ENV=production DATASTORE_BACKEND=firestore
+  assert_env "$OLD_WEB" APP_ENV=production FLASK_DATASTORE_BACKEND=firestore FINTRUST_API_BASE_URL="$API_URL"
+  assert_env "$OLD_API" APP_ENV=production DATASTORE_BACKEND=firestore
+  assert_template_compatible "$WEB" "$OLD_WEB" FINTRUST_API_BASE_URL
+  assert_template_compatible "$API" "$OLD_API"
   check_web_store "$EXPECTED_WEB"; health "$API_URL"
   printf 'Verified existing URL and serving revisions:\n%s %s\n%s %s\n' "$WEB" "$OLD_WEB" "$API" "$OLD_API"
 }
