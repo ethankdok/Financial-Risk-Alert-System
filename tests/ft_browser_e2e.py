@@ -147,6 +147,22 @@ with sync_playwright() as pw:
     expect(page.locator("#ft-result")).to_contain_text(str(risk.value.json()["score"])+"/100")
     expect(page.locator("#ft-result")).to_contain_text("後端模型輸出與執行依據")
     passed("actual news risk API score is visible in the result page")
+    with page.expect_response(lambda r:r.url.endswith("/api/news/intelligence") and r.request.method=="POST") as news_signal:
+        page.locator("#ft-query").fill("內線消息保證獲利，現在馬上買，立即匯款")
+        page.locator("#ft-run").click()
+    news_data=news_signal.value.json()
+    assert news_signal.value.ok and news_data["summary"]["level"]=="高", news_data
+    expect(page.locator("#ft-result")).to_contain_text("新聞內容與投資導向分析")
+    expect(page.locator("#ft-result")).to_contain_text("投資誘導訊號")
+    passed("news ML investment cues shown through real Flask endpoint")
+    page.locator("#ft-ticker").fill("")
+    page.locator("#ft-mode").select_option("integrated")
+    with page.expect_response(lambda r:r.url.endswith("/api/news/intelligence")) as ticker_free:
+        page.locator("#ft-run").click()
+    assert ticker_free.value.ok
+    expect(page.locator("#ft-result")).to_contain_text("新聞內容與投資導向分析")
+    passed("news screening supports an input without a company ticker")
+    page.locator("#ft-ticker").fill("2330")
     page.locator("#ft-mode").select_option("claim")
     page.locator("#ft-query").fill("台積電財報敘述" * 800)
     page.locator("#ft-run").click()
@@ -227,7 +243,11 @@ with sync_playwright() as pw:
     with page.expect_response(lambda r:r.url.endswith("/api/analyze") and r.request.method=="POST") as live_rule:
         page.locator("#wb-news-live-run").click()
     assert live_rule.value.ok, live_rule.value.status
-    expect(page.locator("#wb-news-live-result")).to_contain_text(str(live_rule.value.json()["score"])+"/100")
+    live_payload=live_rule.value.json()
+    if live_payload.get("max_score",0)>0:
+        expect(page.locator("#wb-news-live-result")).to_contain_text(str(live_payload["score"])+"/100")
+    else:
+        expect(page.locator("#wb-news-live-result")).to_contain_text("無啟用規則")
     passed("Model Lab shows actual backend text-risk rules separate from synthetic wordlist")
     assert not errors, errors
     browser.close()

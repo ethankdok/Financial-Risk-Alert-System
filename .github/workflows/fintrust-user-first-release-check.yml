@@ -21,7 +21,8 @@ jobs:
         run: python3 -m pip install -r requirements.txt -r fintrust_backend/requirements.txt
       - name: Offline regression
         run: |
-          python3 -m py_compile app.py scripts/fintrust_user_first_ui_smoke.py company_directory.py
+          python3 -m py_compile app.py news_intelligence.py scripts/fintrust_user_first_ui_smoke.py company_directory.py
+          python3 -m unittest discover -s tests -p 'test_news_intelligence.py'
           python3 -m unittest discover -s tests -p 'test_claim_verification_proxy.py'
           python3 -m unittest discover -s tests -p 'test_public_company_directory.py'
           python3 -m unittest discover -s tests -p 'test_managed_member_auth.py'
@@ -31,7 +32,7 @@ jobs:
       - name: Build frontend container and check packaged app
         run: |
           docker build -f Dockerfile.flask -t fintrust-ui-test .
-          docker run --rm --network none -e APP_ENV=development -e FLASK_DATASTORE_BACKEND=sqlite -e ALLOW_DEMO_SEED_DATA=false fintrust-ui-test python -c 'from app import app; c=app.test_client(); assert c.get("/health").status_code == 200; assert c.get("/ft-mops-data.json").status_code == 200; assert c.get("/financial-audit.html").status_code == 200; assert c.get("/api/member/me").status_code == 401; assert "no-store" in c.get("/api/member/me").headers["Cache-Control"]; assert app.config["SESSION_COOKIE_NAME"]=="__session"; rules=[r.rule for r in app.url_map.iter_rules()]; assert rules.count("/data/companies/<market>")==1; assert "/api/financial/claims/verify" in rules'
+          docker run --rm --network none -e APP_ENV=development -e FLASK_DATASTORE_BACKEND=sqlite -e ALLOW_DEMO_SEED_DATA=false fintrust-ui-test python -c 'from app import app; c=app.test_client(); assert c.get("/health").status_code == 200; assert c.get("/ft-mops-data.json").status_code == 200; assert c.get("/financial-audit.html").status_code == 200; assert c.get("/api/member/me").status_code == 401; assert "no-store" in c.get("/api/member/me").headers["Cache-Control"]; assert app.config["SESSION_COOKIE_NAME"]=="__session"; rules=[r.rule for r in app.url_map.iter_rules()]; assert rules.count("/data/companies/<market>")==1; assert "/api/financial/claims/verify" in rules; assert "/api/news/intelligence" in rules; result=c.post("/api/news/intelligence", json={"text":"保證獲利，現在馬上買"}); assert result.status_code==200 and result.get_json()["signals"]'
 
       - name: Build FastAPI container and verify live two-service contract
         run: |
