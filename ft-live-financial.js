@@ -65,10 +65,9 @@ function render(container,result,opts={}){
  const root=el("div",null,"ft-live-report");container.appendChild(root);
  const top=el("div",null,"ft-live-heading");
  const intro=el("div");intro.appendChild(el("h2",(card.company_name||snapshot.company_name||ticker)+"（"+ticker+"）"));
- intro.appendChild(el("p",t("既有 Cloud Run 財務資料","Live Cloud Run financial data")+" · "+(card.subindustry||analysis.subindustry||t("公司資料","Company data")),"ft-sheet-meta"));
+ intro.appendChild(el("p",t("歷史營運指標與官方公告","Historical operating metrics and disclosures")+" · "+(card.subindustry||analysis.subindustry||t("公司資料","Company data")),"ft-sheet-meta"));
  top.appendChild(intro);
- const badge=el("span",t("已取得後端資料","Backend response received"),"ft-sheet-badge");
- top.appendChild(badge);root.appendChild(top);
+ root.appendChild(top);
  const distinctMetricCount=new Set(arr(metrics.metrics).map(item=>String(item.metric_code||item.label||"")).filter(Boolean)).size;
  const triggeredCount=arr(card.rule_cards||analysis.rule_cards).filter(item=>item.triggered===true).length;
  const eventCount=events.length||arr(card.material_events).length;
@@ -108,11 +107,11 @@ function render(container,result,opts={}){
     a.href=href;a.download=ticker+"_live_financial_metrics.csv";a.click();setTimeout(()=>URL.revokeObjectURL(href),500);
   });
   money.appendChild(dl);
- }else money.appendChild(el("p",t("此後端目前沒有可展示的歷年指標","The backend returned no historical metric values"),"ft-sheet-meta"));
+ }else money.appendChild(el("p",t("此公司目前無歷年指標紀錄。","No historical metrics available for this company."),"ft-sheet-meta"));
  root.appendChild(money);
  const rules=arr(card.rule_cards||analysis.rule_cards);
  if(rules.length){
-  const sectionRules=section(t("既有財務風險規則","Existing financial screening rules"));
+  const sectionRules=section(t("財務風險規則","Financial screening rules"));
   const triggered=rules.filter(r=>r.triggered===true);
   sectionRules.appendChild(el("p",t("觸發","Triggered")+" "+triggered.length+" / "+rules.length+"　·　"+(analysis.rule_version||"—"),"ft-sheet-meta"));
   const list=triggered.length?triggered:rules.slice(0,8);
@@ -159,7 +158,7 @@ function render(container,result,opts={}){
  }
  const sync=card.material_event_status;
  if(sync&&typeof sync==="object"){
-  root.appendChild(el("p",t("重大訊息同步狀態：","Material disclosure sync: ")+(sync.message||sync.state||t("尚無紀錄","No sync record"))+(sync.last_checked_at?" · "+t("最後查詢：","Last checked: ")+String(sync.last_checked_at).slice(0,19):""),"ft-sheet-meta"));
+  root.appendChild(el("p",t("重大訊息最後查詢：","Disclosures last checked: ")+(sync.last_checked_at?String(sync.last_checked_at).slice(0,19):"—"),"ft-sheet-meta"));
  }else if(!events.length){
   root.appendChild(el("p",t("目前未取得重大訊息及同步狀態，不能據此認定近期沒有事件。","No disclosures or sync status were returned; this does not prove absence of events."),"ft-sheet-meta"));
  }
@@ -185,11 +184,11 @@ function render(container,result,opts={}){
  }
  if(typeof analysis.summary==="string"&&analysis.summary.trim()){
   const details=el("details");details.className="ft-live-technical";
-  details.appendChild(el("summary",t("查看後端分析摘要","View backend analysis summary")));
+  details.appendChild(el("summary",t("查看分析摘要","View analysis summary")));
   details.appendChild(el("p",analysis.summary));
   root.appendChild(details);
  }
- root.appendChild(el("p",t("資料由既有後端提供；申報日期、歷史版本與指標有效性以各來源記錄為準。JCAATs 尚未串接。","Data originates from the existing backend. Filing versions and validity depend on source records. JCAATs is not connected."),"ft-sheet-meta"));
+
 }
 window.FTLiveFinancial={load,render};
 })();
