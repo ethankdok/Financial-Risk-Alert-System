@@ -51,6 +51,7 @@ async function load(ticker,{signal}={}){
   if(!arr(card.sources).length)card.sources=archive.sources;
   card.annual_scores=archive.annual_scores;
   card.announcement_comparison=archive.announcement_comparison;
+  card.related_news=archive.related_news;
  }
  if(!original&&!metrics&&!archive?.company_name)throw Error(t("本次未取得公司資料","Company data could not be retrieved"));
  return{
@@ -76,7 +77,7 @@ function render(container,result,opts={}){
  container.hidden=false;container.replaceChildren();
  const root=el("div",null,"ft-live-report");container.appendChild(root);
  const top=el("div",null,"ft-live-heading");
- const intro=el("div");intro.appendChild(el("h2",(card.company_name||snapshot.company_name||ticker)+"（"+ticker+"）"));
+ const intro=el("div");const name=card.company_name||snapshot.company_name||window.FTCompanies?.get?.(ticker)?.name||ticker;intro.appendChild(el("h2",name===ticker?ticker:name+"（"+ticker+"）"));
  intro.appendChild(el("p",t("歷史營運指標與官方公告","Historical operating metrics and disclosures")+" · "+(card.subindustry||analysis.subindustry||t("公司資料","Company data")),"ft-sheet-meta"));
  top.appendChild(intro);
  root.appendChild(top);
@@ -186,6 +187,22 @@ function render(container,result,opts={}){
    a.href=url;a.target="_blank";a.rel="noopener noreferrer";links.appendChild(a);
   });
   sources.appendChild(links);root.appendChild(sources);
+ }
+ if(opts.includeNews!==false&&arr(card.related_news).length){
+  const news=section(t("相關歷史財經新聞","Related historical financial news"));
+  for(const a of card.related_news){
+   const article=el("article",null,"ft-mini-card"),link=el("a",a.title,"ft-inline-link");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";
+   article.append(link,el("p",a.published_at+" · "+a.source,"ft-sheet-meta"),el("p",a.lead));
+   const m=a.model_result||{};
+   if(m.status==="screened"){
+    article.appendChild(el("strong",m.label==="rumor_like"?t("疑似不實訊息","Potentially false message"):t("未辨識為不實訊息","Not classified as false")));
+    const d=el("details");d.appendChild(el("summary",t("模型判斷依據","Model evidence")));
+    for(const f of arr(m.feature_evidence))d.appendChild(el("p",f.term+" · "+Number(f.contribution).toFixed(5)+" · "+f.normalized_excerpt,"ft-sheet-meta"));
+    d.appendChild(el("p",t("分析範圍：新聞摘要","Input: article summary"),"ft-sheet-meta"));article.appendChild(d);
+   }
+   news.appendChild(article);
+  }
+  root.appendChild(news);
  }
  if(typeof opts.claim==="string"&&opts.claim.trim()){
   const inquiry=section(t("輸入內容","Submitted claim"));
