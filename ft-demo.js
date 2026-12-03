@@ -120,13 +120,9 @@ async function health(){
  }catch(e){return{available:false,error:e.message};}finally{clearTimeout(timeout);}
 }
 async function mountHealth(elem){
- if(!elem)return;elem.classList.add("ft-api-health");
- elem.textContent=t("檢查後端連線…","Checking backend connection…");
- const status=await health();
- elem.textContent=status.available?t("已連線：既有後端","Connected: existing backend"):t("後端未確認連線，可使用介面示範","Backend unavailable; UI demo available");
- elem.classList.toggle("ft-health-ok",status.available);
- elem.classList.toggle("ft-health-offline",!status.available);
- elem.title=status.available?t("既有後端 API 有回應","Existing API returned a response"):String(status.error||"");
+ if(!elem)return;
+ elem.hidden=true;
+ elem.textContent="";
 }
 window.FTDemo={render,health,mountHealth};
 document.addEventListener("DOMContentLoaded",()=>{document.querySelectorAll("[data-ft-api-health]").forEach(mountHealth);});
