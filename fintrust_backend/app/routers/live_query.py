@@ -20,6 +20,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -118,6 +119,7 @@ def firestore_enabled():
     return os.getenv("DATASTORE_BACKEND", "sqlite").lower() == "firestore"
 
 
+@lru_cache(maxsize=1)
 def fs():
     from google.cloud import firestore
     return firestore.Client(project=os.getenv("GOOGLE_CLOUD_PROJECT") or None)
@@ -316,8 +318,30 @@ async def execute(job, request):
             await kill_group(proc)
 
 
+@lru_cache(maxsize=1)
+def runtime_health():
+    from app.services.live_query_worker import CASES_ROOT
+    required = ("fetcher.py","pipeline.py","financials.py","config/settings.json")
+    source_ready = all((CASES_ROOT / name).is_file() for name in required)
+    try:
+        from cofacts_screening import screen
+        model_ready = screen("保證獲利，現在馬上買進股票，加入投資群組。").get("status") == "screened"
+    except (ImportError, OSError, ValueError):
+        model_ready = False
+    return {"cases_runtime": source_ready, "cofacts_runtime": model_ready}
+
+
+@router.get("/health")
+async def live_query_health():
+    return await asyncio.to_thread(runtime_health)
+
+
 @router.post("/jobs")
 async def create_job(data: JobInput):
+    if os.getenv("APP_ENV", "").lower() == "production":
+        ready = await asyncio.to_thread(runtime_health)
+        if not ready["cases_runtime"]:
+            raise HTTPException(503, "原始財報處理模組尚未安裝")
     return public(await asyncio.to_thread(start, data))
 
 
