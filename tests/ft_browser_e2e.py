@@ -45,7 +45,7 @@ with sync_playwright() as pw:
     page.route("**/api/financial/live-query/jobs", isolated_live_job)
     page.goto(WEB + "/")
     expect(page.locator("#ft-home-query")).to_be_visible()
-    expect(page.locator("#ft-top-nav a")).to_have_count(5)
+    expect(page.locator("#ft-top-nav a")).to_have_count(4)
     expect(page.locator('#ft-top-nav a[href="risk-workbench.html"]')).to_have_count(0)
     assert "gradient" in page.locator("body").evaluate("(el)=>getComputedStyle(el).backgroundImage")
     assert page.locator(".ft-chat").evaluate("(el)=>getComputedStyle(el).backgroundColor") == "rgba(255, 255, 255, 0.82)"
