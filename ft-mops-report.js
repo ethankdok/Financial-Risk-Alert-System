@@ -47,7 +47,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
  const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
  const signal=window.FTProcessing?.signal(processing);
  const livePanel=$("#ft-live-query-report");
- if(livePanel)livePanel.replaceChildren();
+ if(livePanel){livePanel.replaceChildren();if(!live){const prompt=el("section",null,"ft-panel ft-current-risk-intro");prompt.append(el("h2",t("財報風險總覽","Financial risk overview")),el("p",t("選擇公司與財報季度，即可查看該期間的異常分數及財經新聞。","Choose a company and quarter to review financial scores and related news."),"ft-sheet-meta"));livePanel.appendChild(prompt);}}
  let liveError=null;
  const narrative=$("#ft-narrative-health");
  if(narrative) narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("正在讀取此公司的文字資料…","Loading text evidence for this company…"),"ft-home-muted"));
@@ -70,7 +70,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
    }
   }
   if(seq!==healthRequest||signal?.aborted)return;
-  window.FTProcessing?.update(t("正在取得既有官方公告與財務證據…","Retrieving archived official disclosures and financial evidence…"),processing);
+  window.FTProcessing?.update(t("正在整理官方公告與財務證據…","Reviewing official disclosures and financial evidence…"),processing);
   const result=await window.FTLiveFinancial.load(ticker,{signal});
   if(seq!==healthRequest||signal?.aborted)return;
   window.FTProcessing?.update(t("正在呈現財務與文字分析結果…","Rendering financial and text results…"),processing);
@@ -78,8 +78,8 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
   if(narrative&&window.FTNarrative?.renderFromCard)window.FTNarrative.renderFromCard(narrative,result.card,ticker);
  }catch(e){
   if(seq!==healthRequest)return;
-  if(signal?.aborted||e.name==="AbortError"){const confirmed=liveError?.backendCancelled;const msg=confirmed===true?t("後端已停止本次即時分析。","Backend live analysis stopped."):confirmed===false?t("已送出取消請求，後端停止狀態尚未確認。","Cancellation requested; backend stop not yet confirmed."):t("已取消本次查詢。","Request cancelled.");container.textContent=msg;if(livePanel&&liveError)livePanel.textContent=msg;if(narrative)narrative.textContent=msg;return;}
-  container.replaceChildren(el("p",t("目前沒有這家公司的既有後端財務分析結果；可使用上方已收錄的財報指標，或進入介面示範。","No connected financial analysis was found for this company. Use the uploaded financial snapshot or UI demo."),"ft-home-muted"));
+  if(signal?.aborted||e.name==="AbortError"){const confirmed=liveError?.backendCancelled;const msg=confirmed===true?t("已取消本次分析。","Analysis cancelled."):confirmed===false?t("取消請求已送出，正在停止分析。","Cancellation requested; stopping analysis."):t("已取消本次查詢。","Request cancelled.");container.textContent=msg;if(livePanel&&liveError)livePanel.textContent=msg;if(narrative)narrative.textContent=msg;return;}
+  container.replaceChildren(el("p",t("目前無此公司的歷史營運指標或公告紀錄。","No historical operating metrics or disclosure records are available."),"ft-home-muted"));
   if(narrative){narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("目前無法取得這家公司的文字比較結果。","Text comparison is currently unavailable for this company."),"ft-home-muted"));window.FTNarrative?.officialCompare?.(narrative,ticker);}
  }finally{window.FTProcessing?.finish(processing);}
 }
@@ -143,7 +143,7 @@ function renderModel(rec,prev,model){
  if(!isM&&rec.dechow?.F_score!=null)root.appendChild(el("p",t("模型中間輸出","Model intermediate values")+": Pred "+fmt(rec.dechow.pred,6)+"　 P="+fmt(rec.dechow.prob,6),"ft-sheet-meta"));
  root.appendChild(el("p",t("此為財務異常篩檢指標，不是舞弊認定。","Screening indicator only; not proof of fraud."),"ft-sheet-meta"));
  const endpoint="/api/research/annual-model-results/"+encodeURIComponent(company)+"/"+encodeURIComponent(year);
- const a=el("a",t("查看後端已封存模型輸出（JSON）","View archived backend model output (JSON)"),"ft-inline-link");a.href=endpoint;a.target="_blank";a.rel="noopener";root.appendChild(a);
+ const a=el("a",t("下載模型原始結果（JSON）","View original model results (JSON)"),"ft-inline-link");a.href=endpoint;a.target="_blank";a.rel="noopener";root.appendChild(a);
 }
 function renderSource(rec,p){
  const root=$("#ft-sheet-body");
@@ -172,11 +172,11 @@ function renderClaim(){
     const res=await fetch("/api/financial/claims/verify",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({company_code:company,claim:input.value.trim()})});
     const data=await res.json();if(!res.ok||data.success===false)throw Error(data.error||res.status);
     const out=el("pre",JSON.stringify(data.data||data,null,2),"ft-code");out.style.whiteSpace="pre-wrap";out.style.overflowWrap="anywhere";msg.replaceChildren(out);
-   }catch(err){msg.textContent=t("此獨立預覽未連線至 Cloud Run 查核 API；正式串接後才會返回官方證據。","This standalone preview has no Cloud Run evidence API. Official checking requires the connected app.");}
+   }catch(err){msg.textContent=t("本次查證未能完成，請重新查詢。","Verification could not be completed. Please retry.");}
    btn.disabled=false;
  });
  root.appendChild(box);
- root.appendChild(el("p",t("預覽中 Beneish／Dechow 財務指標使用真實上傳資料；新聞驗證使用原有獨立後端，不會把指標超標直接判定為不實。","Beneish/Dechow use the uploaded dataset. News claims require the existing backend; model flags do not prove false claims."),"ft-sheet-meta"));
+ root.appendChild(el("p",t("財務指標用於異常篩檢；新聞主張以官方證據核對結果為準。","Financial scores screen for anomalies; official evidence determines claim verification."),"ft-sheet-meta"));
 }
 /* Explain the published linear score, not a new trained model or a fraud probability. */
 const riskModels=[
@@ -293,7 +293,7 @@ function riskDial(rec,industry){
 
 function renderRiskDashboard(co,rec,prev,industry){
  const root=el("section",null,"ft-fin-risk-dashboard");root.id="ft-fin-risk-dashboard";
- root.appendChild(el("h2",t("財報舞弊風險篩檢儀表板","Financial misstatement risk dashboard")));
+ root.appendChild(el("h2",t("歷史財報風險總覽","Historical financial risk overview")));
  const available=riskModels.filter(m=>riskValue(rec,m)!=null);
  const flagged=available.filter(m=>riskValue(rec,m)>m.cut).length;
  const overall=el("div",null,"ft-fin-risk-overall");
@@ -324,9 +324,9 @@ function render(){
    const heading=el("div",null,"ft-sheet-heading");
    heading.appendChild(el("h2",(entry?entry.name:company)+"（"+company+"）"));
    root.appendChild(heading);
-   root.appendChild(el("p",t("此公司尚無本次 2021–2025 年 Beneish／Dechow 指標快照；下方可查看已串接的營運健檢資料。","No Beneish/Dechow snapshot for this company in 2021–2025. Connected operational health evidence may be available below."),"ft-snapshot-message"));
+   root.appendChild(el("p",t("此公司無 2021–2025 年歷史分析紀錄，請查看上方指定季度的即時分析。","No archived analysis for 2021–2025; see the selected-quarter analysis above."),"ft-snapshot-message"));
    const actions=el("div",null,"ft-snapshot-actions");
-   const link=el("a",t("使用原有系統查核公司","Check company in the original workbench"),"ft-btn ft-btn-primary");
+   const link=el("a",t("進階財報查核","Advanced financial review"),"ft-btn ft-btn-primary");
    link.href="financial-integrity.html?ticker="+encodeURIComponent(company);
    actions.appendChild(link);
    const demo=el("button",t("查看功能示範","View UI demo"),"ft-btn");
@@ -341,11 +341,11 @@ function render(){
    const official=el("a",t("前往公開資訊觀測站","Open MOPS"),"ft-btn");
    official.href="https://mops.twse.com.tw/";official.target="_blank";official.rel="noopener noreferrer";
    actions.appendChild(official);root.appendChild(actions);
-   if(status)status.textContent=t("已找到公司；本次 Beneish／Dechow 未收錄，下方載入既有營運指標。","Company found. This snapshot has no Beneish/Dechow metrics; see live financial indicators below.");
+   if(status){status.textContent="";status.hidden=true;}
    const ticker=$("#ft-audit-ticker");if(ticker)ticker.value=company;
    return;
  }
- if(status)status.textContent=t("已載入 MOPS 財務指標資料","MOPS financial metrics loaded");
+ if(status){status.textContent="";status.hidden=true;}
  const [industry,companies]=data,co=companies[company];let rec=co.years[year];if(!rec){year=Object.keys(co.years).sort().at(-1);rec=co.years[year];$("#ft-year").value=year;}
  const prev=co.years[String(Number(year)-1)];
  root.replaceChildren(header({group:industry}));
