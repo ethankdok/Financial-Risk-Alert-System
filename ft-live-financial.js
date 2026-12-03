@@ -19,24 +19,26 @@ const allowUrl=url=>{
   return u.href;
  }catch{return null;}
 };
-async function api(url){
+async function api(url,signal){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),14000);
+ const abort=()=>ctrl.abort();if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
  try{
   const resp=await fetch(url,{headers:{Accept:"application/json"},credentials:"same-origin",cache:"no-store",signal:ctrl.signal});
   if(!resp.ok)throw Error("HTTP "+resp.status);
   const data=await resp.json();if(data?.success===false)throw Error(String(data.error||"Server error"));
   return data?.data??data;
- }finally{clearTimeout(timer);}
+ }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
-async function load(ticker){
+async function load(ticker,{signal}={}){
  const code=String(ticker||"").trim();
  if(!/^\d{4,6}$/.test(code))throw Error(t("請輸入有效公司代號","Enter a valid ticker"));
  const base="/api/financial/companies/"+encodeURIComponent(code);
  const settled=await Promise.allSettled([
-  api(base+"/card"),
-  api(base+"/metrics?latest_only=false&limit=500"),
-  api(base+"/material-events")
+  api(base+"/card",signal),
+  api(base+"/metrics?latest_only=false&limit=500",signal),
+  api(base+"/material-events",signal)
  ]);
+ if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
  const [card,metrics,events]=settled.map(x=>x.status==="fulfilled"?x.value:null);
  if(!card&&!metrics)throw Error(t("既有財務後端尚未提供此公司查核資料","No financial data was returned by the existing backend for this company"));
  return{
