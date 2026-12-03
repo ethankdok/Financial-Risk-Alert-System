@@ -4,7 +4,7 @@
 document.addEventListener("DOMContentLoaded",()=>{
  const main=document.querySelector(".ft-section-layout"),content=document.querySelector("#ft-section-content"),links=document.querySelector("#ft-section-links"),side=document.querySelector(".ft-section-sidebar");
  if(!main||!content||!links||!side)return;
- let items=[],scheduled=0,refreshNeeded=true,active=null,lock=null,lockUntil=0;
+ let items=[],scheduled=0,refreshNeeded=true,active=null;
  const headerHeight=()=>Math.ceil(document.querySelector(".ft-header")?.getBoundingClientRect().height||76);
  const offset=()=>headerHeight()+14+(matchMedia("(max-width: 820px)").matches?side.getBoundingClientRect().height:0);
  const visible=e=>!e.hidden&&!e.closest("[hidden]")&&e.getClientRects().length>0&&!e.closest("details:not([open]) > :not(summary)");
@@ -27,8 +27,6 @@ document.addEventListener("DOMContentLoaded",()=>{
   let selected=items[0];
   for(const item of items){if(item.target.getBoundingClientRect().top<=line)selected=item;else break;}
   if(window.scrollY>0&&window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4)selected=items.at(-1)||selected;
-  if(lock&&performance.now()<lockUntil){selected=items.find(i=>i.target.id===lock)||selected;if(selected&&Math.abs(selected.target.getBoundingClientRect().top-offset())<25)lock=null;}
-  else lock=null;
   const id=selected?.target.id;
   if(active===id)return;active=id;
   for(const a of links.querySelectorAll("a")){
@@ -44,7 +42,6 @@ document.addEventListener("DOMContentLoaded",()=>{
   event.preventDefault();
   if(target.tagName==="DETAILS")target.open=true;
   for(let parent=target.parentElement;parent;parent=parent.parentElement)if(parent.tagName==="DETAILS")parent.open=true;
-  lock=id;lockUntil=performance.now()+1000;
   history.replaceState(history.state,"",location.pathname+location.search+"#"+id);
   target.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});schedule(true);
  });
