@@ -237,6 +237,116 @@ def screen_stage(data):
     return articles
 
 
+def register_verified_company(company):
+    # Subprocess-local registry only. The company has already passed the official roster gate.
+    from app.models import CompanyProfile
+    from app.services.company_registry import register_company_profile
+    return register_company_profile(CompanyProfile(ticker=company["ticker"], name=company["name"],
+        subindustry=company.get("industry_code") or "一般財務分析",
+        aliases=[company["ticker"],company["name"],company.get("full_name") or company["name"]]))
+
+
+DAILY_DISCLOSURES = {
+    "上市": "https://openapi.twse.com.tw/v1/opendata/t187ap04_L",
+    "上櫃": "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O",
+}
+
+
+async def disclosures_stage(data):
+    from app.services import official_event_sources as sources
+    company = data["company"]
+    register_verified_company(company)
+    url = DAILY_DISCLOSURES[company["market"]]
+    daily, history = [], []
+    daily_status, history_status = "source_unavailable", "not_attempted"
+    try:
+        rows = json.loads((await fetch_bytes(url, 5_000_000)).decode("utf-8-sig"))
+        if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+            raise ValueError("Invalid disclosure feed")
+        if rows and not any("公司代號" in r and "主旨" in r for r in rows):
+            raise ValueError("Unrecognized disclosure fields")
+        for item in sources.parse_twse_material_event_rows(company["ticker"], rows, max_items=12):
+            d = item.model_dump(mode="json")
+            daily.append({"title":d["title"],"date":sources._parse_twse_date(next(
+                (str(r.get("發言日期","")) for r in rows if str(r.get("公司代號","")).strip()==company["ticker"]
+                 and str(r.get("主旨","")).strip()==d["title"]), "")) or d["event_date"],
+                "source_url":url,"source":"證交所" if company["market"]=="上市" else "櫃買中心",
+                "text":d.get("raw_text"),"kind":"daily_disclosure","category":d["category"]})
+        daily_status = "ok"
+    except (httpx.HTTPError, ValueError, TypeError):
+        pass
+    if not data.get("mops_blocked"):
+        try:
+            records, status = await asyncio.to_thread(sources.check_recent_mops_material_events,
+                company["ticker"], window_days=90, max_records=12,
+                fetch_html=lambda ticker, year:sources.fetch_material_event_listing_html(ticker,year,timeout_seconds=7))
+            history_status = status.outcome
+            for item in records:
+                history.append({"title":item.title,"date":item.event_date,"source_url":item.detail_url or item.source_url,
+                    "source":"公開資訊觀測站","text":item.raw_text,"kind":"historical_disclosure","category":item.category})
+        except Exception:
+            history_status = "source_unavailable"
+    seen, items = set(), []
+    for row in daily+history:
+        key=(row["date"],row["title"])
+        if key not in seen:
+            seen.add(key);items.append(row)
+    return {"status":"ok" if daily_status=="ok" or history_status in {"records_found","no_records_in_window"} else "source_unavailable",
+            "daily_status":daily_status,"history_status":history_status,"source_url":url,
+            "items":sorted(items,key=lambda r:r.get("date") or "",reverse=True)[:16],
+            "mops_blocked":bool(data.get("mops_blocked") or history_status=="source_unavailable")}
+
+
+def conferences_stage(data):
+    from app.services import official_event_sources as sources
+    from urllib.parse import urlencode
+    company = data["company"]
+    register_verified_company(company)
+    code=company["ticker"]
+    records=[]
+    # An announcement about a conference is not its presentation or transcript.
+    for e in data.get("disclosures",{}).get("items",[]):
+        if any(k in e["title"] for k in ("法說會","法人說明會","投資人說明會")):
+            records.append({"title":e["title"],"date":e["date"],"source_url":e["source_url"],
+                "source":e["source"],"text":e.get("text"),"kind":"conference_announcement"})
+    query_url=sources.investor_conference_query_url(code)
+    status="not_attempted"
+    if not data.get("disclosures",{}).get("mops_blocked") and not data.get("mops_blocked"):
+        try:
+            # One bounded official listing request, never cycle through alternate URLs after refusal.
+            endpoint="https://mopsov.twse.com.tw/mops/web/ajax_t100sb07_1"
+            params=sources._conference_query_params(code,year=sources._current_roc_year())
+            html=sources._mops_request(endpoint,params=params,timeout_seconds=8)
+            if sources._is_blocked_by_source_text(sources._strip_tags(html)):
+                status="source_unavailable"
+            else:
+                # Require explicit ticker/name in the row and a conference date.
+                # Do not admit generic page-level fallback metadata as an actual event.
+                for row in sources._extract_table_rows(html):
+                    rowtext=str(row.get("row_text") or "")
+                    if not (company["name"] in rowtext or re.search(r"(?<!\d)"+re.escape(code)+r"(?!\d)",rowtext)):
+                        continue
+                    if not sources._extract_first_date(rowtext) or not sources._row_looks_like_conference(row,company["name"],code):
+                        continue
+                    title=next((c for c in row["cells"] if any(k in c for k in ("法說","法人","說明會"))),company["name"]+" 法人說明會")
+                    item=sources._record_from_conference_text(ticker=code,text=rowtext,row_html=row["row_html"],
+                        source=endpoint+"?"+urlencode(params),title=title,max_items=3)
+                    if item.status=="available":
+                        records.append({"title":item.title,"date":item.conference_date,"source_url":item.source_url,
+                            "document_url":item.document_url,"source":"公開資訊觀測站","text":item.document_text_preview,
+                            "kind":"conference_listing"})
+                status="ok" if any(r["kind"]=="conference_listing" for r in records) else "no_verified_rows"
+        except Exception:
+            status="source_unavailable"
+    seen, items=set(),[]
+    for row in records:
+        key=(row.get("date"),row.get("title"),row.get("document_url"))
+        if key not in seen:
+            seen.add(key);items.append(row)
+    return {"status":"ok" if items else status,"listing_status":status,"source_url":query_url,
+            "items":sorted(items,key=lambda r:r.get("date") or "",reverse=True)[:12]}
+
+
 async def run(stage, data):
     if stage == "company":
         return await company_stage(data)
@@ -248,6 +358,10 @@ async def run(stage, data):
         return await news_stage(data)
     if stage == "screen":
         return screen_stage(data)
+    if stage == "disclosures":
+        return await disclosures_stage(data)
+    if stage == "conferences":
+        return await asyncio.to_thread(conferences_stage, data)
     raise ValueError("Unsupported job stage")
 
 
