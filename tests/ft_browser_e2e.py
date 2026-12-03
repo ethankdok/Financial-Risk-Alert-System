@@ -38,6 +38,11 @@ with sync_playwright() as pw:
     page.set_default_timeout(25000)
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    # Existing visual regression checks must not contact MOPS or real news.
+    # The release check tests the actual two-service job start/status/cancel contract.
+    def isolated_live_job(route):
+        route.fulfill(status=503, content_type="application/json",body='{"success":false}')
+    page.route("**/api/financial/live-query/jobs", isolated_live_job)
     page.goto(WEB + "/")
     expect(page.locator("#ft-home-query")).to_be_visible()
     expect(page.locator("#ft-top-nav a")).to_have_count(5)
@@ -52,6 +57,7 @@ with sync_playwright() as pw:
 
     page.goto(WEB + "/financial-audit.html?ticker=6505")
     expect(page.locator(".ft-sheet-summary")).to_be_visible()
+    expect(page.locator("#ft-processing-dialog")).to_be_hidden(timeout=35000)
     expect(page.locator("#ft-fin-risk-dashboard")).to_be_visible()
     expect(page.locator(".ft-fin-risk-overall")).to_contain_text("單模型警示")
     expect(page.locator(".ft-fin-risk-overall strong")).to_have_text("1 / 2")
