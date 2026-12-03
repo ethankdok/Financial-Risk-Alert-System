@@ -21,10 +21,12 @@ function render(target,payload){
   card.append(el("h3","模型辨識結果"),
    el("strong",screening.label==="rumor_like"?"疑似不實新聞":"未辨識為不實訊息"),
    el("p","Cofacts｜TF-IDF + Linear SVM"));
-  grid.appendChild(card);
+  grid.prepend(card);
  }else if(screening.status==="insufficient_text"){
   const card=el("section",null,"ft-mini-card");
-  card.append(el("h3","台灣不實訊息風險"),el("strong","文字不足，無法評估"));grid.appendChild(card);
+  card.append(el("h3","模型辨識結果"),el("strong","文字不足，無法辨識"));grid.prepend(card);
+ }else if(screening.status==="unavailable"){
+  const card=el("section",null,"ft-mini-card");card.append(el("h3","模型辨識結果"),el("strong","本次未產生分類"));grid.prepend(card);
  }
  const direction=el("section",null,"ft-mini-card");
  direction.append(el("h3","投資方向"),el("strong",summary.investment_direction||"—"),
