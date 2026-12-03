@@ -36,13 +36,24 @@ async function load(ticker,{signal}={}){
  const settled=await Promise.allSettled([
   api(base+"/card",signal),
   api(base+"/metrics?latest_only=false&limit=500",signal),
-  api(base+"/material-events",signal)
+  api(base+"/material-events",signal),
+  api(base+"/historical-evidence",signal)
  ]);
  if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
- const [card,metrics,events]=settled.map(x=>x.status==="fulfilled"?x.value:null);
- if(!card&&!metrics)throw Error(t("既有財務後端尚未提供此公司查核資料","No financial data was returned by the existing backend for this company"));
+ const [original,metrics,events,archive]=settled.map(x=>x.status==="fulfilled"?x.value:null);
+ const card={...(original||{})};
+ if(archive?.company_name){
+  if(!card.company_name||card.company_name===code)card.company_name=archive.company_name;
+  if(!card.subindustry)card.subindustry=archive.subindustry;
+  if(!arr(card.key_metrics).length&&!arr(metrics?.metrics).length)card.key_metrics=archive.key_metrics;
+  if(!arr(card.investor_conferences).length)card.investor_conferences=archive.investor_conferences;
+  if(!arr(card.material_events).length)card.material_events=archive.material_events;
+  if(!arr(card.sources).length)card.sources=archive.sources;
+  card.annual_scores=archive.annual_scores;
+ }
+ if(!original&&!metrics&&!archive?.company_name)throw Error(t("本次未取得公司資料","Company data could not be retrieved"));
  return{
-  ticker:code,card:card||{},metrics:metrics||{},events:arr(events||card?.material_events),
+  ticker:code,card:card||{},metrics:metrics||{},events:arr(events).length?arr(events):arr(card.material_events),
   fetchedAt:new Date().toISOString(),
   partial:!card||!metrics||!events
  };
@@ -74,15 +85,15 @@ function render(container,result,opts={}){
  const atAGlance=el("div",null,"ft-live-at-a-glance");
  [
   [t("歷史財務指標","Historical metrics"),distinctMetricCount||arr(card.key_metrics).length],
-  [t("觸發風險規則","Triggered screening rules"),triggeredCount],
+  [t("觸發風險規則","Triggered screening rules"),arr(card.rule_cards||analysis.rule_cards).length?triggeredCount:"—"],
   [t("官方重大訊息","Official disclosures"),eventCount]
  ].forEach(([label,count])=>{
   const cardEl=el("div",null,"ft-live-glance-card");
   cardEl.appendChild(el("strong",String(count)));
   cardEl.appendChild(el("span",label));
-  atAGlance.appendChild(cardEl);
+  if(count!=="—"&&count>0||count===0&&label===t("觸發風險規則","Triggered screening rules"))atAGlance.appendChild(cardEl);
  });
- root.appendChild(atAGlance);
+ if(atAGlance.children.length)root.appendChild(atAGlance);
  const metricsList=arr(card.key_metrics||analysis.key_metrics);
  const metricRows=arr(metrics.metrics);
  const years=["2021FY","2022FY","2023FY","2024FY","2025FY"];
@@ -107,8 +118,9 @@ function render(container,result,opts={}){
     a.href=href;a.download=ticker+"_live_financial_metrics.csv";a.click();setTimeout(()=>URL.revokeObjectURL(href),500);
   });
   money.appendChild(dl);
- }else money.appendChild(el("p",t("此公司目前無歷年指標紀錄。","No historical metrics available for this company."),"ft-sheet-meta"));
- root.appendChild(money);
+ }
+ if(matrix.length)root.appendChild(money);
+ if(arr(card.annual_scores).length){const scores=section(t("歷年異常分數","Historical anomaly scores"));scores.appendChild(sheet(["期間","M-Score","F-Score"],card.annual_scores.map(r=>[r.period,num(r.m_score),num(r.f_score)])));root.appendChild(scores);}
  const rules=arr(card.rule_cards||analysis.rule_cards);
  if(rules.length){
   const sectionRules=section(t("財務風險規則","Financial screening rules"));
@@ -136,21 +148,22 @@ function render(container,result,opts={}){
   conferenceSection.appendChild(sheet([t("公告日期","Date"),t("法說會","Conference"),t("資料可用性","Evidence coverage")],conferences.slice(0,12).map(c=>[
    c.conference_date||"—",c.title||"—",
    c.document_extract_status==="text_extracted"||c.document_text_preview?t("已擷取部分文字","Partial text extracted"):
-   c.document_url?t("僅文件連結","Document link only"):t("僅索引資料","Metadata only")
+   c.text|| (c.document_url?t("官方文件","Official document"):t("公告索引","Disclosure index"))
   ])));
   for(const item of conferences.slice(0,6)){
    const href=allowUrl(item.document_url||item.source_url);
    if(!href)continue;
    const a=el("a",(item.conference_date||t("日期未知","Undated"))+" · "+t("官方法說會","Official conference record"),"ft-inline-link");
    a.href=href;a.target="_blank";a.rel="noopener noreferrer";conferenceSection.appendChild(a);
+   for(const [url,label] of [[item.reference_url,"公告內容"],[item.presentation_index,"簡報索引"]]){if(url){const u=new URL(url);if(u.protocol==="https:"){const link=el("a",label,"ft-inline-link");link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";conferenceSection.appendChild(link);}}}
   }
-  conferenceSection.appendChild(el("p",t("來源為已歸檔記錄；文件連結或文字摘要不代表圖表數值已經驗證。","Archived records; document links and extracted text do not mean chart values are verified."),"ft-sheet-meta"));
- }else conferenceSection.appendChild(el("p",t("目前沒有已歸檔的法說會資料；不代表公司沒有舉辦活動。","No archived conference data; this does not mean none occurred."),"ft-sheet-meta"));
- root.appendChild(conferenceSection);
+  conferenceSection.appendChild(el("p",t("依公告及活動日期排列。","Listed by disclosure and event dates."),"ft-sheet-meta"));
+ }
+ if(conferences.length)root.appendChild(conferenceSection);
  if(events.length){
   const eventsSection=section(t("官方重大訊息","Official material disclosures"));
   const table=sheet([t("日期","Date"),t("重大訊息","Announcement"),t("資料來源","Source")],events.slice(0,12).map(v=>[
-   v.event_date||v.published_at||"—",v.title||v.subject||"—",v.source_name||"TWSE"
+   v.event_date||v.published_at||"—",(v.title||v.subject||"—")+(v.text?"｜"+v.text:""),v.source_name||"TWSE"
   ]));eventsSection.appendChild(table);
   const sources=[...new Set(events.map(ev=>allowUrl(ev.source_url||ev.official_url||"")).filter(Boolean))].slice(0,3);
   for(const href of sources){const a=el("a",t("查看交易所公開資訊","View exchange disclosure source"),"ft-inline-link");a.href=href;a.target="_blank";a.rel="noopener noreferrer";eventsSection.appendChild(a);}
@@ -159,8 +172,6 @@ function render(container,result,opts={}){
  const sync=card.material_event_status;
  if(sync&&typeof sync==="object"){
   root.appendChild(el("p",t("重大訊息最後查詢：","Disclosures last checked: ")+(sync.last_checked_at?String(sync.last_checked_at).slice(0,19):"—"),"ft-sheet-meta"));
- }else if(!events.length){
-  root.appendChild(el("p",t("目前未取得重大訊息及同步狀態，不能據此認定近期沒有事件。","No disclosures or sync status were returned; this does not prove absence of events."),"ft-sheet-meta"));
  }
  const origin=arr(card.sources||analysis.sources);
  if(origin.length){
