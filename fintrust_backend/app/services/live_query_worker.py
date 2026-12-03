@@ -6,6 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import html
+import math
+import os
+import threading
+import tempfile
 import json
 import re
 import sys
@@ -18,11 +22,18 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.models import CompanyProfile
-from app.historical_analysis_models import HistoricalPeriodRecord
-from app.services.historical_metrics import calculate_historical_metrics
-from app.services.robust_mops_inline_xbrl import RobustMopsInlineXbrlClient
-from app.services.mops_inline_xbrl import MopsInlineXbrlError
+CASES_ROOT = Path(os.getenv("FINTRUST_CASES_RUNTIME", str(Path(__file__).resolve().parents[2].parent / "cases_runtime")))
+def cases_modules():
+    if not (CASES_ROOT / "financials.py").is_file():
+        raise RuntimeError("FinTrust Cases runtime is not installed")
+    sys.path.insert(0, str(CASES_ROOT))
+    import pipeline as P
+    import fetcher as D
+    import financials as F
+    # Extend the original exact-alias parser for the existing R&D dimension.
+    # Do not modify the original Beneish, Dechow, TTM or absent-line policy.
+    F.FLOW.setdefault("rd_expense", ["ResearchAndDevelopmentExpenses", "ResearchAndDevelopmentExpense", "ResearchAndDevelopmentCosts"])
+    return P, D, F
 
 DIRECTORIES = {
     "上市": "https://openapi.twse.com.tw/v1/opendata/t187ap03_L",
@@ -63,7 +74,8 @@ def find_company(rows, ticker, market):
         if name:
             return {"ticker": ticker, "name": name[:100], "full_name": full[:140], "market": market,
                     "industry_code": str(row.get("產業別") or row.get("SecuritiesIndustryCode") or "")[:40],
-                    "source_url": DIRECTORIES[market]}
+                    "source_url": DIRECTORIES[market],
+                    "tax_id": re.sub(r"\D", "", str(row.get("營利事業統一編號") or row.get("統一編號") or row.get("UnifiedBusinessNo") or ""))}
     return None
 
 
@@ -84,57 +96,83 @@ async def company_stage(data):
     raise ValueError("查無此上市櫃公司代號")
 
 
-async def annual_stage(data):
-    company, year = data["company"], data["year"]
-    profile = CompanyProfile(ticker=company["ticker"], name=company["name"],
-                             subindustry="一般財務分析", aliases=[company["name"], company["ticker"]])
-    # A fresh, private cache prevents stale source data and cross-job cache races.
-    client = RobustMopsInlineXbrlClient(cache_enabled=False)
-    try:
-        period = await client.fetch_annual(profile, year - 1911)
-        return period.model_dump(mode="json")
-    except MopsInlineXbrlError as exc:
-        return {"ticker": profile.ticker, "company_name": profile.name, "subindustry": profile.subindustry,
-                "fiscal_year": year, "roc_year": year - 1911, "period": f"{year}FY",
-                "status": "error", "source_url": "https://mops.twse.com.tw/",
-                "warnings": ["本年度官方財報下載或解析未成功"],
-                "source_diagnostic_public": getattr(exc, "source_diagnostic", None)}
+def quarter_stage(data):
+    P, D, F = cases_modules()
+    company, period = data["company"], data["period"]
+    code = company["ticker"]
+    tax = company.get("tax_id", "")
+    ids = {code}
+    if re.fullmatch(r"\d{8}", tax):
+        ids.add(tax)
+    y, q = period.split("Q")
+    url = D.SINGLE.format(code=code, year=y, q=q, rid=P.CFG["report_ids"]["cr"])
+    status, raw, actual_url, filename, error = D.fetch_single(code, period, "cr", D.Stats(1), threading.Event())
+    row = {"code": code, "period": period, "scope": "cr", "source_url": url, "status": status}
+    if status != "ok" or raw is None:
+        return row
+    if actual_url != url or not P.ix_identity(raw, code, period, tax):
+        return {**row, "status": "identity_rejected"}
+    # Preserve the original archive/checksum contract during this query.
+    # The per-request archive is temporary; source hash and field lineage
+    # survive in the durable job result. No claim of permanent raw archival.
+    with tempfile.TemporaryDirectory(prefix="fintrust-cases-") as temp:
+        root = Path(temp)
+        P.writecsv(P.S(root, "companies.csv"), [{"code": code, "tax_id": tax}], ["code", "tax_id"])
+        with P.connect(root) as db:
+            digest = P.save_filing(root, db, code, period, "cr", raw, filename, actual_url)
+        try:
+            values, provenance, currency = F.parse(raw, period, ids)
+        except ValueError:
+            return {**row, "sha": digest, "status": "extraction_error"}
+    if not values or not currency:
+        return {**row, "sha": digest, "status": "missing_fields"}
+    return {**row, "status": "available", "sha": digest, "version": "unverified",
+            "currency": currency, "values": {k: float(v) for k,v in values.items() if F.finite(v)},
+            "provenance": [{**p, "value": float(p["value"])} for p in provenance if F.finite(p["value"])]}
 
 
 def calculate_stage(data):
-    records = sorted((HistoricalPeriodRecord.model_validate(row) for row in data["periods"]),
-                     key=lambda row: row.fiscal_year)
-    metrics = calculate_historical_metrics(records)
-    index = {m.code: m for m in metrics}
-    # The established eight representative dimensions; preserve missing values.
+    P, D, F = cases_modules()
+    code, period = data["company"]["ticker"], data["period"]
+    records = { (code,r["period"]): {"code": code,"period":r["period"],"scope":r["scope"],
+                "currency":r["currency"],"sha":r["sha"],"version":r["version"],**r["values"]}
+                for r in data["periods"] if r["status"] == "available" }
+    n = P.qi(period)
+    t, lt = F.annualized(records, code, n)
+    p, lp = F.annualized(records, code, n-4)
+    pp, lpp = F.annualized(records, code, n-8)
+    if not F.compatible(t,p):
+        p, lp = None, []
+    if not F.compatible(p,pp):
+        pp, lpp = None, []
+    values = {**F.calc(t,p,pp), **F.rule_inputs(t,p)}
+    def v(row,k): return F.v(row or {}, k)
+    values["rd_intensity"] = F.pct(v(t,"rd_expense"),v(t,"sales"))
+    values["inventory_revenue_gap"] = F.growth(v(t,"inventory"),v(p,"inventory")) - values["revenue_growth_yoy"]
+    values["rd_revenue_growth_gap"] = F.growth(v(t,"rd_expense"),v(p,"rd_expense")) - values["revenue_growth_yoy"]
+    clean = lambda x: float(x) if F.finite(x) else None
+    values = {k: clean(v) for k,v in values.items()}
     definitions = [
-        ("成長性", "營收年增率", "revenue_growth_yoy"),
-        ("獲利能力", "營業利益率", "operating_margin"),
-        ("研發與創新", "研發費用率", "rd_intensity"),
-        ("營運效率", "存貨與營收成長差距", "inventory_revenue_gap"),
-        ("現金流品質", "自由現金流", "free_cash_flow"),
-        ("財務結構", "負債比率", "debt_ratio"),
-        ("盈餘品質", "現金轉換比率", "cash_conversion_ratio"),
-        ("投入轉化效率", "研發費用與營收成長差距", "rd_revenue_growth_gap"),
+        ("成長性","營收年增率","revenue_growth_yoy","%","(本期營收－去年同期營收)/|去年同期營收|×100"),
+        ("獲利能力","營業利益率","operating_margin_pct","%","營業利益/營收×100"),
+        ("研發與創新","研發費用率","rd_intensity","%","研發費用/營收×100"),
+        ("營運效率","存貨與營收成長差距","inventory_revenue_gap","百分點","存貨年增率－營收年增率"),
+        ("現金流品質","自由現金流","free_cash_flow",(t or {}).get("currency","—"),"營業現金流－|資本支出|"),
+        ("財務結構","負債比率","debt_ratio_pct","%","負債/資產×100"),
+        ("盈餘品質","現金轉換比率","cash_conversion_ratio","倍","營業現金流/淨利"),
+        ("投入轉化效率","研發費用與營收成長差距","rd_revenue_growth_gap","百分點","研發費用年增率－營收年增率"),
     ]
-    for code, lhs, rhs in [
-        ("inventory_revenue_gap", "inventory_growth_yoy", "revenue_growth_yoy"),
-        ("rd_revenue_growth_gap", "rd_expense_growth_yoy", "revenue_growth_yoy"),
-    ]:
-        a, b = index[lhs], index[rhs]
-        values = {p: round(v - b.period_values[p], 4) for p, v in a.period_values.items() if p in b.period_values}
-        index[code] = {"period_values": values, "unit": "百分點", "formula": a.label + "－" + b.label}
-    eight = []
-    for dimension, label, code in definitions:
-        value = index[code]
-        row = value if isinstance(value, dict) else value.model_dump(mode="json")
-        eight.append({"dimension": dimension, "label": label, "code": code, "unit": row["unit"],
-                      "formula": row["formula"], "period_values": row["period_values"]})
-    return {"eight_features": eight, "trend_metrics": [m.model_dump(mode="json") for m in metrics],
-            "available_years": sum(r.status == "available" for r in records),
-            "period_basis": "年度合併財報（Q4）",
-            "literature_models": {"beneish": "requires_verified_complete_inputs",
-                                  "dechow": "requires_verified_complete_inputs"},
+    eight = [{"dimension": d,"label": label,"code": k,"value": values[k],"unit":unit,"formula":formula}
+             for d,label,k,unit,formula in definitions]
+    sources = {r["sha"]:r["period"] for r in lt+lp+lpp}
+    return {"period": period, "basis": "annual" if n%4==3 else "TTM",
+            "status": "unavailable" if t is None else "complete" if all(values[k] is not None for k in F.BENEISH+F.DECHOW) else "partial",
+            "eight_features": eight, "features": values,
+            "beneish": {k: values[k] for k in F.BENEISH+["M_Score"]},
+            "dechow": {k: values[k] for k in F.DECHOW+["F_Score"]},
+            "source_lineage": [{"sha": sha,"period": per} for sha,per in sources.items()],
+            "available_periods": len(records), "period_basis": "年度合併財報" if n%4==3 else "合併季報 TTM",
+            "mapping_version": F.MAP_VERSION, "absent_line_assumption": bool(P.CFG.get("assume_absent_lines_zero")),
             "jcaats": {"status": "not_connected"}}
 
 
@@ -203,7 +241,7 @@ async def run(stage, data):
     if stage == "company":
         return await company_stage(data)
     if stage == "download":
-        return await annual_stage(data)
+        return await asyncio.to_thread(quarter_stage, data)
     if stage == "calculate":
         return calculate_stage(data)
     if stage == "news":
