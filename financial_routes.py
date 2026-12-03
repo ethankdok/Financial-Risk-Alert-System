@@ -75,6 +75,19 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
     def live_query_health():
         return job_proxy("GET", "/health", timeout=15.0)
 
+    @blueprint.post("/api/financial/python/v1/predict")
+    def python_model_predict():
+        if request.content_length and request.content_length>16384:
+            return to_response({"success":False,"error":"Input too large"},413)
+        return job_proxy("POST","/model/predict",request.get_json(silent=True),timeout=20.0)
+
+    @blueprint.get("/api/financial/python/v1/company/<ticker>/<period>")
+    def archived_model_prediction(ticker,period):
+        import re
+        if not re.fullmatch(r"\d{4}",ticker) or not re.fullmatch(r"20\d{2}Q[1-4]",period):
+            return to_response({"success":False,"error":"Invalid company or period"},400)
+        return job_proxy("GET","/model/company/"+ticker+"/"+period,timeout=20.0)
+
     @blueprint.post("/api/financial/live-query/jobs")
     def start_live_query():
         body = request.get_json(silent=True)
