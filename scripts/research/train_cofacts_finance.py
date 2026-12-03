@@ -1,180 +1,76 @@
-"""Train a Taiwan-finance message classifier on authorized Cofacts CSV archives.
-
-Usage: python scripts/research/train_cofacts_finance.py --data-dir /path/to/cofacts --out-dir /path/to/private-output
-Install: pip install pandas scikit-learn joblib
-Cofacts source: https://huggingface.co/datasets/Cofacts/line-msg-fact-check-tw
-Terms: https://github.com/cofacts/opendata/blob/master/LEGAL.md
-No raw texts or model artifacts should be committed automatically.
+"""Reproduce the Cofacts SVM experiment using the five authorized input archives.
+Source: Cofacts 真的假的, CC BY-SA 4.0.
+Do not publish raw messages, split IDs or model weights automatically.
 """
-import argparse
-import hashlib
-import json
-import re
-import unicodedata
+import argparse, hashlib, json, re, unicodedata, gc
 from pathlib import Path
-import pandas as pd
-import joblib
-import numpy as np
+import pandas as pd, numpy as np, joblib, sklearn
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.pipeline import make_pipeline
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
 from sklearn.naive_bayes import ComplementNB
-from sklearn.metrics import (accuracy_score, precision_score, recall_score, f1_score,
-                             average_precision_score, confusion_matrix, precision_recall_curve)
+from sklearn.pipeline import Pipeline
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, average_precision_score, confusion_matrix, precision_recall_curve, roc_auc_score
+FIN = re.compile(r'股票|股價|股市|投資|證券|上市櫃|上市公司|上櫃公司|台股|臺股|ETF|基金|財報|營收|獲利|股利|股息|除權息|金融市場|期貨|外匯|虛擬貨幣|加密貨幣|比特幣|內線交易|金管會|證交所|公開資訊觀測站',re.I)
+LABELS={'RUMOR':1,'NOT_RUMOR':0}
+LIMIT=1500
 
-LABELS = {"RUMOR": 1, "NOT_RUMOR": 0}
-FIN = re.compile(r"股票|股價|股市|投資|證券|上市櫃|上市公司|上櫃公司|台股|臺股|ETF|基金|財報|營收|獲利|股利|股息|除權息|金融市場|期貨|外匯|虛擬貨幣|加密貨幣|比特幣|內線交易|金管會|證交所|公開資訊觀測站", re.I)
-ATTRIBUTION = "Cofacts 真的假的 message reporting chatbot and crowd-sourced fact-checking community; CC BY-SA 4.0; https://line.me/ti/p/@cofacts"
-SOURCE = "https://huggingface.co/datasets/Cofacts/line-msg-fact-check-tw"
+def normalize(s):
+ s=unicodedata.normalize('NFKC',str(s)).lower();s=re.sub(r'https?://\S+|www\.\S+', ' ',s);return re.sub(r'\s+','',s)
 
-def normalized(text):
-    text = unicodedata.normalize("NFKC", str(text)).lower()
-    text = re.sub(r"https?://\S+|www\.\S+", " ", text)
-    return re.sub(r"\s+", "", text)
+def read(data_dir,name,cols):
+ return pd.read_csv(data_dir/(name+'.csv.zip'),dtype=str,keep_default_na=False,usecols=cols)
 
-def load_table(folder, name, columns, required=True):
-    for suffix in (".csv.zip", ".csv"):
-        p = folder / (name + suffix)
-        if p.is_file():
-            d = pd.read_csv(p, dtype=str, keep_default_na=False, usecols=columns)
-            h = hashlib.sha256()
-            with p.open("rb") as f:
-                for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                    h.update(chunk)
-            return d, h.hexdigest()
-    if required:
-        raise FileNotFoundError(f"Missing authorized Cofacts archive: {name}.csv.zip")
-    return None, None
+def prepare(d):
+ a=read(d,'articles',['id','articleType','status','text','createdAt']); audit={'raw_articles':len(a),'raw_text_articles':int((a.articleType=='TEXT').sum())};a=a[(a.status=='NORMAL')&(a.articleType=='TEXT')].copy();audit['normal_text_articles']=len(a)
+ ar=read(d,'article_replies',['articleId','replyId','status','replyType']);r=read(d,'replies',['id','type','reference']);ac=read(d,'article_categories',['articleId','categoryId','status']);cats=read(d,'categories',['id','title','description'])
+ ar=ar[ar.status=='NORMAL'].merge(r,left_on='replyId',right_on='id',how='left',validate='many_to_one'); del r
+ ar['valid']=(ar.replyType==ar.type)&ar.type.isin(LABELS)&ar.reference.fillna('').str.strip().ne('');votes=ar.groupby('articleId').agg(valid=('valid','all'),kinds=('type','nunique'),label=('type','first'));votes=votes[votes.valid&(votes.kinds==1)];audit['unanimous_referenced_articles']=len(votes)
+ df=a.merge(votes[['label']],left_on='id',right_index=True,validate='one_to_one');del a,votes
+ df['norm']=df.text.map(normalize);df=df[df.norm.str.len()>=12].copy();audit['eligible_text_with_label']=len(df);df['y']=df.label.map(LABELS).astype(int)
+ cat_ids=set(cats.loc[cats.title.str.contains(r'金融|股市|證券|投資|財經',regex=True),'id']);finance=set(ac.loc[(ac.status=='NORMAL')&ac.categoryId.isin(cat_ids),'articleId']);audit['finance_category_titles']=cats[cats.id.isin(cat_ids)].title.tolist();df['finance']=df.text.str.contains(FIN)|df.id.isin(finance)
+ df=df[df.groupby('norm').y.transform('nunique')==1].copy();audit['after_conflicting_duplicates']=len(df)
+ df['model_text']=df.norm.str.slice(0,LIMIT);df=df[df.groupby('model_text').y.transform('nunique')==1].copy();audit['after_conflicting_truncated_text']=len(df)
+ parent={x:x for x in df.id}
+ def root(x):
+  while parent[x]!=x:parent[x]=parent[parent[x]];x=parent[x]
+  return x
+ def union(x,y):
+  x,y=root(x),root(y)
+  if x!=y:parent[max(x,y)]=min(x,y)
+ for _,b in ar[ar.articleId.isin(parent)].groupby('replyId',sort=False):
+  ids=b.articleId.tolist()
+  for i in ids[1:]:union(ids[0],i)
+ for _,b in df.groupby('model_text',sort=False):
+  ids=b.id.tolist()
+  for i in ids[1:]:union(ids[0],i)
+ a2=ar[ar.articleId.isin(parent)].copy();a2['link']=a2.reference.str.extract(r'(https?://[^\s<>\]）)]+)',expand=False).fillna('').str.rstrip('.,。；，')
+ a2=a2[a2.link.str.match(r'https?://[^/]+/.{8,}')]
+ for _,b in a2.groupby('link',sort=False):
+  ids=b.articleId.tolist()
+  if len(ids)<=100:
+   for i in ids[1:]:union(ids[0],i)
+ df['group']=df.id.map(root);df=df.sort_values(['createdAt','id']).drop_duplicates('model_text').reset_index(drop=True);audit['unique_labeled_articles']=len(df);audit['truncated_articles']=int((df.norm.str.len()>LIMIT).sum());audit['groups']=df.group.nunique();audit['finance_articles']=int(df.finance.sum());print('AUDIT',json.dumps(audit,ensure_ascii=False),flush=True)
+ return df,audit
 
-def prepare(folder):
-    specs = {
-        "articles": ["id", "articleType", "status", "text", "createdAt"],
-        "article_replies": ["articleId", "replyId", "status", "replyType"],
-        "replies": ["id", "type", "reference"],
-        "article_categories": ["articleId", "categoryId", "status"],
-        "categories": ["id", "title", "description"],
-    }
-    tables, hashes = {}, {}
-    for name, cols in specs.items():
-        tables[name], hashes[name] = load_table(folder, name, cols, required=name in ("articles", "article_replies", "replies"))
-    a = tables["articles"]
-    a = a[(a.status == "NORMAL") & (a.articleType == "TEXT")].copy()
-    a["norm"] = a.text.map(normalized)
-    a = a[a.norm.str.len() >= 12].drop_duplicates("id")
-    ar = tables["article_replies"]
-    ar = ar[ar.status == "NORMAL"].merge(tables["replies"], left_on="replyId", right_on="id", validate="many_to_one")
-    ar = ar[ar.articleId.isin(a.id)]
-    # Require unanimous active reply types, no mismatches, and supporting reference.
-    ar["valid"] = (ar.replyType == ar.type) & ar.type.isin(LABELS) & ar.reference.str.strip().ne("")
-    votes = ar.groupby("articleId").agg(valid=("valid", "all"), kinds=("type", "nunique"), label=("type", "first"))
-    votes = votes[votes.valid & (votes.kinds == 1)]
-    frame = a.merge(votes[["label"]], left_on="id", right_index=True, validate="one_to_one")
-    frame["y"] = frame.label.map(LABELS).astype(int)
-    # Exact duplicates with inconsistent labels must be excluded.
-    consistent = frame.groupby("norm").y.transform("nunique") == 1
-    frame = frame[consistent].copy()
-    finance = set()
-    if tables["article_categories"] is not None and tables["categories"] is not None:
-        cats = tables["categories"]
-        ids = set(cats.loc[cats.title.str.contains(FIN) | cats.description.str.contains(FIN), "id"])
-        ac = tables["article_categories"]
-        finance = set(ac.loc[(ac.status == "NORMAL") & ac.categoryId.isin(ids), "articleId"])
-    frame["finance"] = frame.text.str.contains(FIN) | frame.id.isin(finance)
-    # Connected components of shared fact-check replies AND exact normalized text.
-    # This reduces event leakage but does not guarantee all paraphrases share a group.
-    parent = {x: x for x in frame.id}
-    def root(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-    def union(x, y):
-        x, y = root(x), root(y)
-        if x != y:
-            parent[max(x, y)] = min(x, y)
-    for _, block in ar[ar.articleId.isin(parent)].groupby("replyId"):
-        ids = block.articleId.tolist()
-        for i in ids[1:]:
-            union(ids[0], i)
-    for _, block in frame.groupby("norm"):
-        ids = block.id.tolist()
-        for i in ids[1:]:
-            union(ids[0], i)
-    frame["group"] = frame.id.map(root)
-    frame = frame.sort_values(["createdAt", "id"]).drop_duplicates("norm").reset_index(drop=True)
-    return frame, hashes, {"eligible_articles_before_label": len(a), "accepted_unique_articles": len(frame)}
-
-def metrics(y, scores, threshold):
-    pred = scores >= threshold
-    return {"accuracy": float(accuracy_score(y, pred)), "precision": float(precision_score(y, pred, zero_division=0)),
-            "recall": float(recall_score(y, pred, zero_division=0)), "f1": float(f1_score(y, pred, zero_division=0)),
-            "average_precision": float(average_precision_score(y, scores)),
-            "confusion_matrix": confusion_matrix(y, pred, labels=[0, 1]).tolist()}
-
-def scores(model, texts):
-    if hasattr(model, "decision_function"):
-        return model.decision_function(texts)
-    return model.predict_proba(texts)[:, 1]
-
+def score(m,X):return m.decision_function(X) if hasattr(m,'decision_function') else m.predict_proba(X)[:,1]
+def metrics(y,s,t):
+ p=s>=t;return dict(accuracy=accuracy_score(y,p),precision=precision_score(y,p,zero_division=0),recall=recall_score(y,p,zero_division=0),f1=f1_score(y,p,zero_division=0),average_precision=average_precision_score(y,s),roc_auc=roc_auc_score(y,s),confusion_matrix=confusion_matrix(y,p,labels=[0,1]).tolist())
 def train(args):
-    df, hashes, audit = prepare(args.data_dir)
-    df["stratum"] = df.y.astype(str) + "_" + df.finance.astype(str)
-    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
-    folds = list(cv.split(df, df.stratum, df.group))
-    test_idx, val_idx = folds[0][1], folds[1][1]
-    test_all, val_all = df.iloc[test_idx], df.iloc[val_idx]
-    train = df.drop(index=np.r_[test_idx, val_idx])
-    assert not (set(train.group) & (set(val_all.group) | set(test_all.group)))
-    assert not (set(val_all.group) & set(test_all.group))
-    val, test = val_all[val_all.finance], test_all[test_all.finance]
-    for name, d in (("finance training", train[train.finance]), ("finance validation", val), ("finance test", test)):
-        if min(d.y.value_counts().reindex([0, 1], fill_value=0)) < args.min_per_class:
-            raise RuntimeError(f"Insufficient labeled {name}: {d.y.value_counts().to_dict()}")
-    candidates = {
-        "logistic": lambda: LogisticRegression(class_weight="balanced", max_iter=2000, random_state=42),
-        "svm": lambda: LinearSVC(class_weight="balanced", random_state=42),
-        "complement_nb": lambda: ComplementNB(alpha=0.5),
-    }
-    best, evaluations = None, []
-    for scope, subset in (("all_tw", train), ("finance_tw", train[train.finance])):
-        for name, constructor in candidates.items():
-            model = make_pipeline(TfidfVectorizer(analyzer="char", ngram_range=(2, 4), min_df=2,
-                                                   max_features=150000, sublinear_tf=True), constructor())
-            model.fit(subset.norm, subset.y)
-            v = scores(model, val.norm)
-            p, r, thresholds = precision_recall_curve(val.y, v)
-            f1 = 2 * p[:-1] * r[:-1] / np.maximum(p[:-1] + r[:-1], 1e-12)
-            threshold = float(thresholds[int(np.argmax(f1))])
-            m = metrics(val.y, v, threshold)
-            item = {"scope": scope, "model": name, "threshold": threshold, "train_n": len(subset), "validation": m}
-            evaluations.append(item)
-            rank = (m["f1"], m["average_precision"])
-            if best is None or rank > best[0]:
-                best = (rank, model, item)
-    _, model, selected = best
-    test_metrics = metrics(test.y, scores(model, test.norm), selected["threshold"])
-    out = args.out_dir
-    out.mkdir(parents=True, exist_ok=True)
-    report = {"source": SOURCE, "attribution": ATTRIBUTION, "file_sha256": hashes,
-              "audit": audit, "finance_n": int(df.finance.sum()),
-              "class_counts": {name: {str(k): int(v) for k, v in d.y.value_counts().items()}
-                               for name, d in (("train_all", train), ("train_finance", train[train.finance]), ("validation_finance", val), ("test_finance", test))},
-              "selection": "validation F1 then AP; test only for selected model",
-              "candidates": evaluations, "selected": selected, "test_finance": test_metrics,
-              "limitation": "Cofacts crowd labels and finance keyword/category filtering, not independently verified financial-news ground truth. Shared-reply and exact-text groups do not eliminate all event leakage. Scores are not truth probabilities."}
-    (out / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    # Keep artifacts private until license review and independent domain validation.
-    joblib.dump({"pipeline": model, "threshold": selected["threshold"], "normalization": "NFKC lower; strip URLs and whitespace", "metadata": report}, out / "candidate.joblib")
-    manifest = pd.concat([train.assign(split="train"), val_all.assign(split="validation"), test_all.assign(split="test")])
-    manifest["source_uri"] = "https://cofacts.tw/article/" + manifest.id
-    manifest[["id", "source_uri", "createdAt", "y", "finance", "group", "split"]].to_csv(out / "private_split_manifest.csv", index=False)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", required=True, type=Path)
-    parser.add_argument("--out-dir", required=True, type=Path)
-    parser.add_argument("--min-per-class", default=20, type=int)
-    train(parser.parse_args())
+ out=args.out_dir;out.mkdir(parents=True,exist_ok=True);df,audit=prepare(args.data_dir);df['stratum']=df.y.astype(str)+'_'+df.finance.astype(str);folds=list(StratifiedGroupKFold(n_splits=5,shuffle=True,random_state=42).split(df,df.stratum,df.group));test_i,val_i=folds[0][1],folds[1][1];te=df.iloc[test_i];va=df.iloc[val_i];tr=df.drop(index=np.r_[test_i,val_i]);assert not (set(tr.group)&set(va.group) or set(tr.group)&set(te.group) or set(va.group)&set(te.group));v=va[va.finance];t=te[te.finance]
+ counts={k:{str(y):int(n) for y,n in x.y.value_counts().items()} for k,x in [('train_all',tr),('train_finance',tr[tr.finance]),('validation_finance',v),('test_finance',t),('validation_all',va),('test_all',te)]};print('COUNTS',counts,flush=True)
+ for x in [tr[tr.finance],v,t]:assert min(x.y.value_counts().reindex([0,1],fill_value=0))>=args.min_per_class
+ manifest=pd.concat([tr.assign(split='train'),va.assign(split='validation'),te.assign(split='test')]);manifest[['id','createdAt','y','finance','group','split']].to_csv(out/'split_manifest.csv',index=False)
+ report={'source':'https://huggingface.co/datasets/Cofacts/line-msg-fact-check-tw','attribution':'Cofacts 真的假的, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)','audit':audit,'counts':counts,'configuration':{'seed':42,'folds':5,'normalization':'NFKC lower, strip URLs and whitespace, first 1500 chars','ngram_range':[2,3],'max_features':80000,'min_df':2,'sklearn':sklearn.__version__,'finance_regex':FIN.pattern},'candidates':[]};best=None
+ for scope,sub in [('finance_tw',tr[tr.finance]),('all_tw',tr)]:
+  print('VECTORIZING',scope,len(sub),flush=True);vec=TfidfVectorizer(analyzer='char',ngram_range=(2,3),min_df=2,max_features=80000,sublinear_tf=True,dtype=np.float32);X=vec.fit_transform(sub.model_text);V=vec.transform(v.model_text);print('MATRIX',X.shape,X.nnz,flush=True)
+  for name,m in [('logistic',LogisticRegression(class_weight='balanced',max_iter=300,random_state=42,solver='liblinear')),('svm',LinearSVC(class_weight='balanced',random_state=42,dual='auto',max_iter=3000)),('complement_nb',ComplementNB(alpha=.5))]:
+   m.fit(X,sub.y);s=score(m,V);p,r,th=precision_recall_curve(v.y,s);f=2*p[:-1]*r[:-1]/np.maximum(p[:-1]+r[:-1],1e-12);threshold=float(th[np.argmax(f)]);result=metrics(v.y,s,threshold);item={'scope':scope,'model':name,'threshold':threshold,'train_n':len(sub),'validation':result};report['candidates'].append(item);rank=(result['f1'],result['average_precision']);print('RESULT',json.dumps(item),flush=True)
+   if best is None or rank>best[0]:
+    best=(rank,item);joblib.dump({'pipeline':Pipeline([('tfidf',vec),('classifier',m)]),'threshold':threshold,'normalization':report['configuration']['normalization'],'selected':item},out/'candidate.joblib',compress=3)
+   (out/'metrics_partial.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+  del X,V,vec;gc.collect()
+ model=joblib.load(out/'candidate.joblib');s=score(model['pipeline'],t.model_text);report['selected']=best[1];report['test_finance']=metrics(t.y,s,best[1]['threshold']);report['test_positive_baseline_ap']=float(t.y.mean());report['file_sha256']={p.name:hashlib.file_digest(p.open('rb'),'sha256').hexdigest() for p in [args.data_dir/(name+'.csv.zip') for name in ['articles','article_replies','replies','article_categories','categories']]};report['limitations']='Crowdsourced referenced labels, keyword-based financial domain, no independent Taiwan financial-news ground truth; exact/truncated duplicates, shared replies and some shared references grouped, paraphrases may still cross splits. Scores not truth probabilities.';model['metadata']=report;joblib.dump(model,out/'candidate.joblib',compress=3);(out/'metrics.json').write_text(json.dumps(report,ensure_ascii=False,indent=2));pd.DataFrame({'id':t.id,'y':t.y,'score':s,'predicted':(s>=best[1]['threshold']).astype(int)}).to_csv(out/'test_predictions.csv',index=False);print('FINAL',json.dumps(report['test_finance']),flush=True)
+if __name__=='__main__':
+ p=argparse.ArgumentParser();p.add_argument('--data-dir',type=Path,required=True);p.add_argument('--out-dir',type=Path,required=True);p.add_argument('--min-per-class',type=int,default=20);train(p.parse_args())
