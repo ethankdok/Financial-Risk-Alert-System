@@ -162,6 +162,14 @@ with sync_playwright() as pw:
     assert ticker_free.value.ok
     expect(page.locator("#ft-result")).to_contain_text("新聞內容與投資導向分析")
     passed("news screening supports an input without a company ticker")
+    homepage=ctx.new_page()
+    homepage.goto(WEB+"/")
+    homepage.locator("#ft-home-query").fill("網傳神秘內線消息指出股價即將大漲")
+    homepage.locator("#ft-home-submit").click()
+    expect(homepage).to_have_url(re.compile("analysis.html"))
+    expect(homepage.locator("#ft-result")).to_contain_text("新聞內容與投資導向分析",timeout=30000)
+    homepage.close()
+    passed("homepage automatically starts company-free news classification")
     page.locator("#ft-ticker").fill("2330")
     page.locator("#ft-mode").select_option("claim")
     page.locator("#ft-query").fill("台積電財報敘述" * 800)
@@ -248,7 +256,8 @@ with sync_playwright() as pw:
         expect(page.locator("#wb-news-live-result")).to_contain_text(str(live_payload["score"])+"/100")
     else:
         expect(page.locator("#wb-news-live-result")).to_contain_text("無啟用規則")
-    passed("Model Lab shows actual backend text-risk rules separate from synthetic wordlist")
+    expect(page.locator("#wb-news-ml-result")).to_contain_text("新聞內容與投資導向分析",timeout=30000)
+    passed("Model Lab displays rule engine and separate live news ML classifier")
     assert not errors, errors
     browser.close()
     print("CORE BROWSER E2E PASSED",flush=True)
