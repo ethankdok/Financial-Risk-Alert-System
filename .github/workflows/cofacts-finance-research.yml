@@ -1,0 +1,50 @@
+name: Cofacts Taiwan financial misinformation research
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_revision:
+        description: 'Hugging Face dataset commit SHA (40 hex characters)'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      DATASET_REVISION: ${{ inputs.dataset_revision }}
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install fixed research dependencies
+        run: python -m pip install pandas==2.2.3 numpy==1.26.4 scipy==1.13.1 scikit-learn==1.5.2 joblib==1.4.2 huggingface_hub==0.27.1
+      - name: Download authorized Cofacts snapshot
+        run: |
+          python - <<'PY'
+          import os, re
+          from huggingface_hub import hf_hub_download
+          token = os.environ.get("HF_TOKEN", "")
+          revision = os.environ.get("DATASET_REVISION", "")
+          if not token:
+              raise SystemExit("Accept the Cofacts dataset terms in Hugging Face and set an authorized read-only HF_TOKEN repository secret.")
+          if not re.fullmatch(r"[0-9a-fA-F]{40}", revision):
+              raise SystemExit("A pinned dataset commit SHA is required.")
+          for name in ("articles", "article_replies", "replies", "article_categories", "categories"):
+              hf_hub_download(repo_id="Cofacts/line-msg-fact-check-tw", repo_type="dataset", revision=revision, filename=name+".csv.zip", local_dir=os.environ["RUNNER_TEMP"]+"/cofacts", token=token)
+          PY
+      - name: Train and evaluate grouped financial holdout
+        run: |
+          python scripts/research/train_cofacts_finance.py --data-dir "$RUNNER_TEMP/cofacts" --out-dir "$RUNNER_TEMP/cofacts-results" --min-per-class 20
+      - name: Upload aggregate metrics only
+        uses: actions/upload-artifact@v4
+        with:
+          name: cofacts-finance-metrics
+          path: ${{ runner.temp }}/cofacts-results/metrics.json
+          if-no-files-found: error
+          retention-days: 14
