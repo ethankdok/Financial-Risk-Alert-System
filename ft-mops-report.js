@@ -41,16 +41,36 @@ const dechow=[
 let database=null,company="6505",year="2025",tab="financial";
 
 let healthRequest=0;
-async function renderLiveHealth(ticker){
+async function renderLiveHealth(ticker,{live=false}={}){
  const container=$("#ft-live-dashboard");if(!container)return;
  const seq=++healthRequest;
  const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
  const signal=window.FTProcessing?.signal(processing);
+ const livePanel=$("#ft-live-query-report");
+ if(livePanel)livePanel.replaceChildren();
+ let liveError=null;
  const narrative=$("#ft-narrative-health");
  if(narrative) narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("正在讀取此公司的文字資料…","Loading text evidence for this company…"),"ft-home-muted"));
  container.replaceChildren(el("p",t("正在讀取企業營運指標…","Retrieving company financial indicators…"),"ft-sheet-meta"));
  if(!window.FTLiveFinancial){container.textContent=t("營運指標介面尚未載入","Financial API module unavailable");window.FTProcessing?.finish(processing);return;}
  try{
+  if(live&&livePanel&&window.FTLiveQuery){
+   livePanel.appendChild(el("p",t("正在建立即時財報分析任務…","Starting on-demand financial analysis…"),"ft-sheet-meta"));
+   try{
+    const job=await window.FTLiveQuery.run(ticker,{signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
+    if(seq!==healthRequest||signal?.aborted)return;
+    window.FTLiveQuery.render(livePanel,job);
+   }catch(e){
+    liveError=e;
+    if(seq!==healthRequest)return;
+    if(signal?.aborted||e.name==="AbortError")throw e;
+    livePanel.replaceChildren(el("p",t("即時分析未完成：","On-demand analysis did not complete: ")+e.message,"ft-home-muted"));
+    const retry=el("button",t("重新執行即時分析","Retry live analysis"),"ft-btn");
+    retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true}));livePanel.appendChild(retry);
+   }
+  }
+  if(seq!==healthRequest||signal?.aborted)return;
+  window.FTProcessing?.update(t("正在取得既有官方公告與財務證據…","Retrieving archived official disclosures and financial evidence…"),processing);
   const result=await window.FTLiveFinancial.load(ticker,{signal});
   if(seq!==healthRequest||signal?.aborted)return;
   window.FTProcessing?.update(t("正在呈現財務與文字分析結果…","Rendering financial and text results…"),processing);
@@ -58,7 +78,7 @@ async function renderLiveHealth(ticker){
   if(narrative&&window.FTNarrative?.renderFromCard)window.FTNarrative.renderFromCard(narrative,result.card,ticker);
  }catch(e){
   if(seq!==healthRequest)return;
-  if(signal?.aborted){container.textContent=t("已取消本次企業健檢查詢。","Company health-check request cancelled.");if(narrative)narrative.textContent=t("已取消本次查詢。","Request cancelled.");return;}
+  if(signal?.aborted||e.name==="AbortError"){const confirmed=liveError?.backendCancelled;const msg=confirmed===true?t("後端已停止本次即時分析。","Backend live analysis stopped."):confirmed===false?t("已送出取消請求，後端停止狀態尚未確認。","Cancellation requested; backend stop not yet confirmed."):t("已取消本次查詢。","Request cancelled.");container.textContent=msg;if(livePanel&&liveError)livePanel.textContent=msg;if(narrative)narrative.textContent=msg;return;}
   container.replaceChildren(el("p",t("目前沒有這家公司的既有後端財務分析結果；可使用上方已收錄的財報指標，或進入介面示範。","No connected financial analysis was found for this company. Use the uploaded financial snapshot or UI demo."),"ft-home-muted"));
   if(narrative){narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("目前無法取得這家公司的文字比較結果。","Text comparison is currently unavailable for this company."),"ft-home-muted"));window.FTNarrative?.officialCompare?.(narrative,ticker);}
  }finally{window.FTProcessing?.finish(processing);}
@@ -359,7 +379,7 @@ function selectedCompany(record){
  }catch(_){}
  if($("#ft-audit-ticker"))$("#ft-audit-ticker").value=company;
  window.FTCompanies?.addRecent(record);
- fillYears();render();renderLiveHealth(company);
+ fillYears();render();renderLiveHealth(company,{live:true});
 }
 function fillCompanies(){
  const industry=$("#ft-industry"),input=$("#ft-company-search"),list=$("#ft-company-suggestions");
@@ -406,7 +426,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   window.FTCompanies?.load();
   fillCompanies();fillYears();
   $("#ft-year").addEventListener("change",e=>{year=e.target.value;render();});
-  render();renderLiveHealth(company);
+  render();renderLiveHealth(company,{live:!!(wanted&&/^\d{4,6}$/.test(wanted))});
  }catch(e){$("#ft-sheet-report").textContent=t("財報快照載入失敗，請重新整理頁面。","Unable to load financial snapshot.");}
 });
 })();
