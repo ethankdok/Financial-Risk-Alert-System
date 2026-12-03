@@ -100,6 +100,8 @@ function render(target,j){
   details.appendChild(table([t("指標","Metric"),t("數值","Value")],Object.entries(model).map(([k,v])=>[k,fmt(v)])));card.appendChild(details);scoreRow.appendChild(card);
  }
  root.appendChild(scoreRow);
+ const historical=j.historical_financial?.scores||[];
+ if(computable.length<2&&historical.length){const h=el("section",null,"ft-live-section");h.appendChild(el("h3",t("歷史財報異常分數","Historical financial anomaly scores")));h.appendChild(table([t("財報期間","Reporting period"),"M-Score","F-Score"],historical.map(r=>[r.period,fmt(r.m_score),fmt(r.f_score)])));root.appendChild(h);}
  const actions=el("div",null,"ft-snapshot-actions");
  const feedback=el("p",null,"ft-sheet-meta");feedback.setAttribute("role","status");
  const excel=el("a",t("下載 Excel 分析報告","Download Excel report"),"ft-btn ft-btn-primary");excel.href=base+"/"+encodeURIComponent(j.id)+"/excel";actions.appendChild(excel);
@@ -124,9 +126,9 @@ function render(target,j){
   const u=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(escape).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=el("a");a.href=u;a.download=j.ticker+"_"+j.period+"_live_financial.csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
  });root.appendChild(csv);
  const ns=el("section",null,"ft-live-section ft-current-news");ns.id="ft-live-news";ns.appendChild(el("h3",t("相關財經新聞","Related financial news")));
- ns.appendChild(el("p",t("新聞來源：中央通訊社｜RSS 標題與前言","Source: Central News Agency | RSS headline and lead"),"ft-sheet-meta"));
+ ns.appendChild(el("p",news.archive_used?t("中央通訊社｜歷史新聞摘要","Central News Agency | Historical article summaries"):t("中央通訊社｜RSS 標題與前言","Central News Agency | RSS headline and lead"),"ft-sheet-meta"));
  const articles=Array.isArray(news.articles)?news.articles:[];
- if(news.status!=="ok")ns.appendChild(el("p",t("外部新聞來源目前無法取得。","The external news source is currently unavailable."),"ft-sheet-meta"));
+ if(news.status!=="ok"&&!articles.length)ns.appendChild(el("p",t("外部新聞來源目前無法取得。","The external news source is currently unavailable."),"ft-sheet-meta"));
  else if(!articles.length)ns.appendChild(el("p",t("目前 RSS 中沒有符合此公司名稱或代號的新聞。","No matching company news in the current RSS feed."),"ft-sheet-meta"));
  for(const a of articles){
   const card=el("section",null,"ft-mini-card");card.appendChild(sourceLink(a.url,a.title));
@@ -139,7 +141,7 @@ function render(target,j){
    const reasons=el("details",null,"ft-method-details");reasons.appendChild(el("summary",t("模型判斷依據","Model feature contributions")));
    const es=Array.isArray(m.feature_evidence)?m.feature_evidence:[];
    for(const f of es){reasons.appendChild(el("p","「"+f.term+"」 · "+(Number(f.contribution)>0?"+":"")+Number(f.contribution).toFixed(5)+" · 「"+f.normalized_excerpt+"」","ft-sheet-meta"));}
-   reasons.appendChild(el("p",t("分類依據為標題與前言中的文字特徵，不是全文事實查核結果。","Classification uses headline and lead features, not a full-article factual verification."),"ft-sheet-meta"));card.appendChild(reasons);
+   reasons.appendChild(el("p",t("分類依據：","Classification input: ")+(a.content_scope||"RSS 標題與前言"),"ft-sheet-meta"));card.appendChild(reasons);
   }else card.appendChild(el("p",m.status==="insufficient_text"?t("文字不足，無法辨識","Insufficient text"):t("模型暫時無法執行","Model unavailable"),"ft-sheet-meta"));
   ns.appendChild(card);
  }
@@ -147,10 +149,10 @@ function render(target,j){
  const official=el("section",null,"ft-live-section");official.id="ft-live-official";official.appendChild(el("h3",t("官方重大訊息與法說會","Official disclosures and conferences")));
  for(const [key,title] of [["disclosures",t("重大訊息","Material disclosures")],["conferences",t("法說會","Investor conferences")]]){
   const data=j[key]||{},section=el("section",null,"ft-current-news");section.appendChild(el("h4",title));
-  if(key==="disclosures")section.appendChild(el("p",t("每日重大訊息及近 90 日可取得紀錄","Daily disclosures and available records in the past 90 days"),"ft-sheet-meta"));
+  if(data.archive_used)section.appendChild(el("p",t("歷史公開公告","Historical public disclosures"),"ft-sheet-meta"));else if(key==="disclosures")section.appendChild(el("p",t("每日重大訊息及近 90 日可取得紀錄","Daily disclosures and available records in the past 90 days"),"ft-sheet-meta"));
   const rows=Array.isArray(data.items)?data.items:[];
-  if(!rows.length)section.appendChild(el("p",data.status==="ok"?t("本次查詢無符合紀錄。","No matching records in this query."):t("本次未取得相關紀錄。","No records retrieved in this query."),"ft-sheet-meta"));
-  for(const r of rows){const card=el("article",null,"ft-mini-card");card.appendChild(sourceLink(r.source_url,r.title));card.appendChild(el("p",[r.date,r.source,r.kind==="conference_announcement"?t("法說會公告","Conference announcement"):r.kind==="conference_listing"?t("法說會資料","Conference listing"):""].filter(Boolean).join(" · "),"ft-sheet-meta"));if(r.text){const d=el("details");d.append(el("summary",t("查看內容","View details")),el("p",r.text));card.appendChild(d);}if(r.document_url)card.appendChild(sourceLink(r.document_url,t("官方簡報／附件","Official presentation / attachment")));section.appendChild(card);}
+  if(!rows.length&&data.source_url)section.appendChild(sourceLink(data.source_url,t("查看官方公告","View official disclosures")));
+  for(const r of rows){const card=el("article",null,"ft-mini-card");card.appendChild(sourceLink(r.source_url,r.title));card.appendChild(el("p",[r.date,r.source,r.kind==="conference_announcement"?t("法說會公告","Conference announcement"):r.kind==="conference_listing"?t("法說會資料","Conference listing"):""].filter(Boolean).join(" · "),"ft-sheet-meta"));if(r.text)card.appendChild(el("p",r.text));if(r.reference_url)card.appendChild(sourceLink(r.reference_url,t("公告內容","Announcement details")));if(r.presentation_index)card.appendChild(sourceLink(r.presentation_index,t("法說會簡報索引","Presentation index")));if(r.document_url)card.appendChild(sourceLink(r.document_url,t("官方簡報／附件","Official presentation / attachment")));section.appendChild(card);}
   if(data.source_url)section.appendChild(sourceLink(data.source_url,t("官方查詢來源","Official source")));official.appendChild(section);
  }
  root.appendChild(official);target.appendChild(root);
