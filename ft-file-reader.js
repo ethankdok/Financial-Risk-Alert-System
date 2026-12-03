@@ -62,7 +62,8 @@ function attach(input,textarea,output){
  if(!input||!textarea)return;
  input.addEventListener("change",async()=>{
   const file=input.files?.[0];if(!file)return;
-  const notify=s=>{if(output)output.textContent=s;};
+  const processing=window.FTProcessing?.begin(zh("正在讀取檔案："+file.name,"Reading file: "+file.name));
+  const notify=s=>{if(output)output.textContent=s;window.FTProcessing?.update(s,processing);};
   const submit=document.getElementById("ft-home-submit")||document.getElementById("ft-run");
   const wasDisabled=Boolean(submit?.disabled);
   if(submit)submit.disabled=true;
@@ -79,7 +80,7 @@ function attach(input,textarea,output){
    if(result.format==="pdf")notes.push(zh("僅擷取文字層；圖表、圖片數字未核對","Text layer only; chart and image figures were not verified"));
    notify((notes.length?zh("部分擷取：","Partially extracted: "):zh("已擷取文字：","Text extracted: "))+file.name+(notes.length?" · "+notes.join("；"):"")+zh(" · 尚未執行官方查證"," · Official verification not yet run"));
   }catch(e){notify((e.message||zh("檔案解析失敗","File parsing failed"))+" · "+file.name);}
-  finally{if(submit&&!wasDisabled)submit.disabled=false;input.value="";}
+  finally{window.FTProcessing?.finish(processing);if(submit&&!wasDisabled)submit.disabled=false;input.value="";}
  });
 }
 window.FTFileReader={attach};

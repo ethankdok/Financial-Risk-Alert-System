@@ -349,8 +349,10 @@
       add("news_ml",api("/api/news/intelligence",{method:"POST",body:JSON.stringify({text:claim})}));
     }
     if(!jobs.length){status(L("此查核模式尚未接上資料來源。","No live data source is connected for this mode."),true);button.disabled=false;return;}
+    var processing=window.FTProcessing?.begin(L("正在整合新聞文字與官方資料…","Combining text analysis and official records…"));
     try{
       var results=await Promise.allSettled(jobs.map(function(j){return j.promise;}));
+      window.FTProcessing?.update(L("正在整理查核結果與來源…","Preparing results and sources…"),processing);
       var success=0,errors=[],missing=[];
       var claimIndex=jobs.findIndex(function(j){return j.name==="claim";});
       var claimResult=claimIndex>=0&&results[claimIndex].status==="fulfilled"?results[claimIndex].value:null;
@@ -389,7 +391,7 @@
         status(L("正式後端尚未提供此模式，請使用「介面示範」查看操作流程。","This mode is not yet available in the connected backend. Use UI demo to explore the interface."),true);
         errors.forEach(function(e){target.appendChild(node("div",e,"ft-status ft-error"));});
       }
-    }finally{button.disabled=false;}
+    }finally{window.FTProcessing?.finish(processing);button.disabled=false;}
   }
 
   function isVerifiableClaim(text){
@@ -499,6 +501,7 @@
       if(!/^\d{4,6}$/.test(code)){status(L("請輸入 4–6 碼公司代號。","Enter a 4–6 digit ticker."),true);return;}
       clear(result);result.hidden=false;button.disabled=true;
       status(L("正在取得正式後端的財務資料…","Retrieving financial data from the existing backend…"));
+      var processing=window.FTProcessing?.begin(L("正在取得公司財務與官方公告…","Loading company financials and disclosures…"));
       try{
         var real=null,old=null;
         var tasks=[
@@ -508,6 +511,7 @@
           })})
         ];
         var done=await Promise.allSettled(tasks);
+        window.FTProcessing?.update(L("正在建立企業風險分析…","Building company risk analysis…"),processing);
         if(done[0].status==="fulfilled"){
           real=done[0].value;
           window.FTLiveFinancial.render(result,real);
@@ -524,7 +528,7 @@
           status(errorMsg(cause),true);
           result.appendChild(para(L("尚無可取得的實際財務結果，請使用「介面示範」。","No real financial results are currently available. Use UI demo.")));
         }
-      }finally{button.disabled=false;}
+      }finally{window.FTProcessing?.finish(processing);button.disabled=false;}
     }
     $("#ft-audit-demo-run")?.addEventListener("click",async function(){
       if(!window.FTDemo)return;
