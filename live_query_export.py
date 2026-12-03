@@ -73,7 +73,7 @@ def build_workbook(job):
         add("歷史異常分數",["期間","M-Score","F-Score"],[[r["period"],r.get("m_score"),r.get("f_score")] for r in historic])
     # Scope and source states prevent an empty sheet being interpreted as no events.
     add("資料範圍",["項目","狀態或範圍"],[
-        ["財務期間",job.get("period")],["計算基礎",financial.get("period_basis")],
+        ["財務期間",job.get("period")],["財報類型",{"annual":"年報","quarter":"季報"}.get(job.get("report_type"))],["計算基礎",financial.get("period_basis")],
         ["缺值",financial.get("status")],["未列示科目零值假設",financial.get("absent_line_assumption")],
         ["新聞來源",news.get("source")],["新聞取得狀態",news.get("status")],
         ["新聞分析範圍","歷史新聞摘要" if news.get("archive_used") else "RSS 標題與前言"],
