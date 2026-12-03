@@ -48,7 +48,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
  const signal=window.FTProcessing?.signal(processing);
  const livePanel=$("#ft-live-query-report");
  if(livePanel){livePanel.replaceChildren();if(!live){const prompt=el("section",null,"ft-panel ft-current-risk-intro");prompt.append(el("h2",t("財報風險總覽","Financial risk overview")),el("p",t("選擇公司與財報季度，即可查看該期間的異常分數及財經新聞。","Choose a company and quarter to review financial scores and related news."),"ft-sheet-meta"));livePanel.appendChild(prompt);}}
- let liveError=null;
+ let liveError=null,renderedJob=false,archivedResult=null;
  const narrative=$("#ft-narrative-health");
  if(narrative) narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("正在讀取此公司的文字資料…","Loading text evidence for this company…"),"ft-home-muted"));
  container.replaceChildren(el("p",t("正在讀取企業營運指標…","Retrieving company financial indicators…"),"ft-sheet-meta"));
@@ -59,13 +59,13 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
    try{
     const job=await window.FTLiveQuery.run(ticker,{period,signal,onProgress:msg=>window.FTProcessing?.update(msg,processing)});
     if(seq!==healthRequest||signal?.aborted)return;
-    window.FTLiveQuery.render(livePanel,job);
+    window.FTLiveQuery.render(livePanel,job);renderedJob=true;
    }catch(e){
     liveError=e;
     if(seq!==healthRequest)return;
     if(signal?.aborted||e.name==="AbortError")throw e;
     livePanel.replaceChildren();
-    const archived=await window.FTLiveFinancial.load(ticker,{signal}).catch(()=>null);
+    const archived=await window.FTLiveFinancial.load(ticker,{signal}).catch(()=>null);archivedResult=archived;
     if(seq!==healthRequest||signal?.aborted)return;
     if(archived)window.FTLiveFinancial.render(livePanel,archived);
     else livePanel.appendChild(el("p",t("本次即時查詢未完成","Live query did not complete"),"ft-home-muted"));
@@ -75,10 +75,10 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
   }
   if(seq!==healthRequest||signal?.aborted)return;
   window.FTProcessing?.update(t("正在整理官方公告與財務證據…","Reviewing official disclosures and financial evidence…"),processing);
-  const result=await window.FTLiveFinancial.load(ticker,{signal});
+  const result=archivedResult||await window.FTLiveFinancial.load(ticker,{signal});
   if(seq!==healthRequest||signal?.aborted)return;
   window.FTProcessing?.update(t("正在呈現財務與文字分析結果…","Rendering financial and text results…"),processing);
-  window.FTLiveFinancial.render(container,result);
+  if(archivedResult){container.replaceChildren();container.hidden=true;}else window.FTLiveFinancial.render(container,result,{includeNews:!renderedJob});
   if(narrative&&window.FTNarrative?.renderFromCard)window.FTNarrative.renderFromCard(narrative,result.card,ticker);
  }catch(e){
   if(seq!==healthRequest)return;
