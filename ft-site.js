@@ -314,22 +314,22 @@
         target.appendChild(para(L("尚未執行主張核驗。","No claim verification was run.")));
         button.disabled=false;return;
       }
-      if(!validTicker){
-        status(L("請先輸入有效的公司代號。","Enter a valid company ticker."),true);
+      if(!validTicker&&mode==="claim"){
+        status(L("請先輸入有效的公司代號，以核對官方數據。","Enter the company ticker for official figures."),true);
         button.disabled=false;return;
       }
       if(mode==="claim"&&String(claim||"").trim().length<2){
         status(L("請輸入至少兩個字的新聞或財務主張。","Enter a news or financial claim (at least 2 characters)."),true);
         button.disabled=false;return;
       }
-      if(window.FTLiveFinancial)add("financial",window.FTLiveFinancial.load(ticker));
+      if(validTicker&&window.FTLiveFinancial)add("financial",window.FTLiveFinancial.load(ticker));
       // Legacy integrations remain optional until the Cloud Run service exposes them.
-      if(mode==="integrated"){
+      if(mode==="integrated"&&validTicker){
         add("assessment",api("/api/integrity/assessments/preview",{method:"POST",body:JSON.stringify({
           ticker:ticker,review_mode:"CURRENT_REVIEW",sections:["financial_checks","literature","jsd","claims"]
         })}));
       }
-      if(mode==="claim"||isVerifiableClaim(claim)){
+      if(validTicker&&(mode==="claim"||isVerifiableClaim(claim))){
         add("claim",api("/api/financial/claims/verify",{method:"POST",body:JSON.stringify({
           company_code:ticker,claim:claim
         })}));
@@ -341,6 +341,9 @@
       }
       add("text",api("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
     }
+    if(String(claim||"").trim().length>=2&&String(claim||"").length<=20000){
+      add("news_ml",api("/api/news/intelligence",{method:"POST",body:JSON.stringify({text:claim})}));
+    }
     if(!jobs.length){status(L("此查核模式尚未接上資料來源。","No live data source is connected for this mode."),true);button.disabled=false;return;}
     try{
       var results=await Promise.allSettled(jobs.map(function(j){return j.promise;}));
@@ -349,7 +352,7 @@
       var claimResult=claimIndex>=0&&results[claimIndex].status==="fulfilled"?results[claimIndex].value:null;
       // A financial renderer clears its own container; isolate each model output.
       // Show the primary claim/rule result before the supporting financial sections.
-      var order=jobs.map((j,i)=>i).sort((a,b)=>({claim:0,text:0,assessment:1,financial:2}[jobs[a].name]??3)-({claim:0,text:0,assessment:1,financial:2}[jobs[b].name]??3));
+      var order=jobs.map((j,i)=>i).sort((a,b)=>({news_ml:0,claim:1,text:1,assessment:2,financial:3}[jobs[a].name]??4)-({news_ml:0,claim:1,text:1,assessment:2,financial:3}[jobs[b].name]??4));
       order.forEach(function(i){
         var out=results[i];
         var job=jobs[i];
@@ -357,7 +360,8 @@
           var area=node("div",null,"ft-model-result");
           try{
             if(job.name==="financial"){window.FTLiveFinancial.render(area,out.value,{claim:claim});window.FTNewsEvidence?.render(area,out.value,claim,claimResult);}
-            if(job.name==="assessment")renderAssessment(out.value,area);
+            if(job.name==="news_ml")window.FTNewsML?.render(area,out.value);
+             if(job.name==="assessment")renderAssessment(out.value,area);
             if(job.name==="claim")renderClaim(out.value,area);
             if(job.name==="text")renderTextRisk(out.value,area);
             target.appendChild(area);success++;
