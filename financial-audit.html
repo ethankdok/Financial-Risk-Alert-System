@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>企業健檢｜FinTrust</title><link rel="stylesheet" href="ft-site.css"><script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-processing.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-demo.js"></script><script defer src="ft-live-financial.js"></script><script defer src="ft-site.js"></script><script defer src="ft-narrative.js"></script><script defer src="ft-mops-report.js"></script>
+<title>企業健檢｜FinTrust</title><link rel="stylesheet" href="ft-site.css"><script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-processing.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-demo.js"></script><script defer src="ft-live-financial.js"></script><script defer src="ft-site.js"></script><script defer src="ft-narrative.js"></script><script defer src="ft-live-query.js"></script><script defer src="ft-mops-report.js"></script>
 </head><body class="ft-app" data-ft-page="audit"><header id="ft-header"></header>
 <main class="ft-wrap ft-report-page">
 <div class="ft-page-title"><h1 data-i18n="nav.companyHealth">企業健檢</h1><span class="ft-api-status" data-ft-api-health></span><a class="ft-btn" href="risk-workbench.html" data-ft-en="Risk dashboard and model lab">風險儀表板與模型工作台</a></div>
@@ -24,6 +24,7 @@
 <div class="ft-panel-heading"><h2 data-i18n="health.jsdTitle">文字漂移與敘事差異</h2></div>
 </section>
 <section id="ft-health-live" class="ft-panel ft-secondary-audit">
+<div id="ft-live-query-report" aria-live="polite"></div>
 <div id="ft-live-dashboard" aria-live="polite"></div>
 <details class="ft-health-advanced"><summary data-i18n="health.advanced">進階查核操作</summary>
 <div class="ft-panel-heading"><h2 data-i18n="audit.otherCompany">查核其他公司</h2><a href="financial-integrity.html" class="ft-inline-link" data-i18n="audit.advanced">完整分析工作台</a></div>
