@@ -941,7 +941,7 @@ def save_member_analysis():
     f=job.get("financial") or {}
     # Save only the server-derived summary, not submitted news text or arbitrary client payloads.
     record={"id":job_id,"ticker":job["ticker"],"company_name":(job.get("company") or {}).get("name",job["ticker"]),
-        "period":job["period"],"basis":f.get("period_basis"),"risk_models":[{k:r.get(k) for k in ("report_type","prediction","model","source","observed_feature_count","feature_count")} for r in job.get("risk_models",[]) if r.get("status")=="ok"],"m_score":(f.get("beneish") or {}).get("M_Score"),
+        "period":job["period"],"report_type":job.get("report_type"),"basis":f.get("period_basis"),"risk_models":[{k:r.get(k) for k in ("report_type","prediction","model","source","observed_feature_count","feature_count")} for r in job.get("risk_models",[]) if r.get("status")=="ok"],"m_score":(f.get("beneish") or {}).get("M_Score"),
         "f_score":(f.get("dechow") or {}).get("F_Score"),"saved_at":utc_now_str()}
     return jsonify({"item":repository.save_member_analysis(member["uid"],record)}),201
 
