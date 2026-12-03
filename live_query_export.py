@@ -61,13 +61,17 @@ def build_workbook(job):
         [[a.get("title"),r.get("term"),r.get("contribution"),r.get("count"),r.get("direction"),r.get("normalized_excerpt")] for a in news.get("articles",[]) for r in (a.get("model_result") or {}).get("feature_evidence",[])],[45,16,18,13,23,60])
     for title,key in (("重大訊息","disclosures"),("法說會","conferences")):
         d=job.get(key) or {}
-        add(title,["日期","來源","主旨","摘要","證據類型","官方網址","文件網址"],[[r.get(k) for k in ("date","source","title","text","kind","source_url","document_url")] for r in d.get("items",[])],[18,23,45,65,25,65,65])
+        add(title,["日期","來源","主旨","摘要","證據類型","官方網址","文件網址","公告詳細來源","簡報索引"],[[r.get(k) for k in ("date","source","title","text","kind","source_url","document_url","reference_url","presentation_index")] for r in d.get("items",[])],[18,23,45,65,25,65,65])
+    historic=(job.get("historical_financial") or {}).get("scores",[])
+    if historic:
+        add("歷史異常分數",["期間","M-Score","F-Score"],[[r["period"],r.get("m_score"),r.get("f_score")] for r in historic])
     # Scope and source states prevent an empty sheet being interpreted as no events.
     add("資料範圍",["項目","狀態或範圍"],[
         ["財務期間",job.get("period")],["計算基礎",financial.get("period_basis")],
         ["缺值",financial.get("status")],["未列示科目零值假設",financial.get("absent_line_assumption")],
         ["新聞來源",news.get("source")],["新聞取得狀態",news.get("status")],
-        ["新聞分析範圍","RSS 標題與前言；Cofacts 分類並非事實判決"],
+        ["新聞分析範圍","歷史新聞摘要" if news.get("archive_used") else "RSS 標題與前言"],
+        ["歷史公告備援",bool((job.get("disclosures") or {}).get("archive_used"))],["歷史法說會備援",bool((job.get("conferences") or {}).get("archive_used"))],
         ["每日重大訊息",(job.get("disclosures") or {}).get("daily_status")],
         ["90 日重大訊息",(job.get("disclosures") or {}).get("history_status")],
         ["法說會清單",(job.get("conferences") or {}).get("listing_status")]], [30,80])
