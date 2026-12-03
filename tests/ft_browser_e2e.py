@@ -327,6 +327,8 @@ with sync_playwright() as pw:
     expect(page.locator("body")).not_to_contain_text("介面示範")
     expect(page.locator("footer")).to_contain_text("Mind the GAAP")
     # Check actual sidebar, scroll position, disclosure opening and mobile layout.
+    expect(page.locator("#ft-historical-risk .ft-risk-needle")).to_be_visible()
+    assert page.locator("#ft-historical-risk .ft-risk-needle").evaluate("(el)=>getComputedStyle(el).animationName")=="ft-risk-sweep"
     expect(page.locator("#ft-section-links a")).to_have_count(7)
     assert page.locator(".ft-section-sidebar").evaluate("(el)=>getComputedStyle(el).position")=="sticky"
     assert page.locator("#ft-historical-risk").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#ft-archived-financial").evaluate("(el)=>el.getBoundingClientRect().top")
@@ -336,7 +338,7 @@ with sync_playwright() as pw:
     expect(page.locator('#ft-section-links a[href="#ft-external-evidence"]')).to_have_attribute("aria-current","location")
     page.locator('#ft-section-links a[href="#ft-historical-features"]').click()
     expect(page.locator('#ft-section-links a[href="#ft-historical-features"]')).to_have_attribute("aria-current","location")
-    page.evaluate("""() => {const e=document.querySelector('#ft-narrative-health');window.scrollTo(0,e.getBoundingClientRect().top+window.scrollY-120);}""")
+    page.evaluate("""() => {const e=document.querySelector('#ft-narrative-health'),m=document.querySelector('.ft-section-layout');const offset=parseFloat(getComputedStyle(m).getPropertyValue('--ft-section-offset'));window.scrollTo({top:e.getBoundingClientRect().top+window.scrollY-offset,behavior:'instant'});}""")
     expect(page.locator('#ft-section-links a[href="#ft-narrative-health"]')).to_have_attribute("aria-current","location",timeout=5000)
     page.set_viewport_size({"width":390,"height":844})
     expect(page.locator("#ft-section-links")).to_be_visible()
