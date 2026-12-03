@@ -1372,7 +1372,15 @@ def news_intelligence_api():
     if not isinstance(payload, dict):
         return jsonify({"success": False, "error": "Provide a JSON object with a text field."}), 422
     try:
-        return jsonify(analyze_news(payload.get("text", "")))
+        text = payload.get("text", "")
+        result = analyze_news(text)
+        from cofacts_screening import screen
+        try:
+            result["cofacts_screening"] = screen(text)
+        except (OSError, ValueError):
+            app.logger.exception("Cofacts model unavailable")
+            result["cofacts_screening"] = {"status": "unavailable"}
+        return jsonify(result)
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 422
 
