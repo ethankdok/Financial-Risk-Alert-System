@@ -31,19 +31,15 @@ function render(container,payload,claim,claimResult){
  const status=card.source_status||{},inventory=section(t("官方證據索引","Official evidence index"));
  const totals=el("div",null,"ft-news-coverage");
  const counts=[
-  [t("財務資料","Financial snapshot"),status.financial_snapshot_present===true?"✓":t("未取得","Unavailable")],
-  [t("法說會／IR","Investor meetings / IR"),status.conference_count??arr(card.investor_conferences).length],
-  [t("重大訊息","Material disclosures"),status.material_event_count??arr(payload.events).length],
-  [t("官方揭露主題","Extracted disclosure topics"),status.claim_count??arr(card.disclosure_claims).length]
+  [t("財務資料","Financial snapshot"),arr(card.key_metrics).length||arr(card.annual_scores).length||Number(status.financial_snapshot_present===true)],
+  [t("法說會／IR","Investor meetings / IR"),arr(card.investor_conferences).length],
+  [t("重大訊息","Material disclosures"),arr(payload.events).length],
+  [t("官方揭露主題","Extracted disclosure topics"),arr(card.disclosure_claims).length]
  ];
- for(const [title,value] of counts){
+ for(const [title,value] of counts.filter(x=>x[1]>0)){
   const tile=el("div",null,"ft-news-stat");
   tile.appendChild(el("strong",value));tile.appendChild(el("span",title));totals.appendChild(tile);
- }inventory.appendChild(totals);
- const sync=card.material_event_status;
- if(sync&&typeof sync==="object"){
-  inventory.appendChild(el("p",t("重大訊息同步：","Disclosure sync: ")+(sync.message||sync.state||t("尚未確認","Unverified"))+(sync.last_checked_at?" · "+t("最後查詢：","Last checked: ")+String(sync.last_checked_at).slice(0,19):""),"ft-sheet-meta"));
- }
+ }if(totals.children.length)inventory.appendChild(totals);
  const conferences=arr(card.investor_conferences).slice(0,8);
  if(conferences.length){
   inventory.appendChild(el("h4",t("官方法說會／法人說明會","Official investor conferences")));
@@ -53,30 +49,28 @@ function render(container,payload,claim,claimResult){
    row.appendChild(el("time",record.conference_date||t("日期未登錄","Date unavailable"),"ft-sheet-meta"));
    const main=el("div");
    main.appendChild(el("strong",record.title||t("法說會資料","Investor conference")));
-   const extracted=record.document_extract_status==="text_extracted"||Boolean(record.document_text_preview);
-   const detail=extracted?t("已擷取部分文字；圖表仍需確認","Partial text extracted; charts not verified"):
-    record.document_url?t("僅有文件連結，尚未驗證全文","Document linked; full text not verified"):
-    t("僅有公告／索引資料","Metadata only");
-   main.appendChild(el("p",detail+" · "+(record.source_name||"MOPS"),"ft-sheet-meta"));
+   const detail=record.document_text_preview||record.text||"";
+   if(detail)main.appendChild(el("p",detail,"ft-sheet-meta"));
    const link=source(record.document_url||record.source_url,t("查看官方文件或公告","Official document / listing"));
    if(link)main.appendChild(link);
    row.appendChild(main);list.appendChild(row);
   }
   inventory.appendChild(list);
- }else inventory.appendChild(el("p",t("目前沒有已歸檔的法說會記錄；不代表公司沒有舉行法說會。","No archived conference records; this does not imply none occurred."),"ft-sheet-meta"));
+ }
  const events=arr(payload.events).slice(0,8);
  if(events.length){
-  inventory.appendChild(el("h4",t("近期官方重大訊息","Recent official material disclosures")));
+  inventory.appendChild(el("h4",t("官方重大訊息","Official material disclosures")));
   const list=el("div",null,"ft-news-events");
   for(const record of events){
    const row=el("div",null,"ft-news-event");
    row.appendChild(el("time",record.event_date||record.published_at||"—","ft-sheet-meta"));
    const main=el("div",null);main.appendChild(el("strong",record.title||record.subject||t("官方公告","Official disclosure")));
+   if(record.text||record.raw_text)main.appendChild(el("p",String(record.text||record.raw_text).slice(0,1200)));
    const link=source(record.source_url||record.official_url,t("官方來源","Official source"));if(link)main.appendChild(link);
    row.appendChild(main);list.appendChild(row);
   }inventory.appendChild(list);
  }
- if(!events.length)inventory.appendChild(el("p",t("目前沒有已歸檔的重大訊息；需依同步狀態判斷資料是否完整。","No archived disclosures; check sync status before interpreting absence of records."),"ft-sheet-meta"));
+
  const claims=arr(card.disclosure_claims);
  if(claims.length){
   const details=el("details");details.className="ft-news-claim-details";
@@ -90,7 +84,7 @@ function render(container,payload,claim,claimResult){
   });details.appendChild(table);inventory.appendChild(details);
  }
  inventory.appendChild(el("p",t("這些是官方來源與系統已歸檔的揭露內容，並非對輸入新聞的自動核驗結論。","These are archived official sources and extracted disclosures, not an automatic verdict on the submitted news claim."),"ft-sheet-meta"));
- shell.appendChild(inventory);
+ if(totals.children.length||events.length||conferences.length||claims.length)shell.appendChild(inventory);
  const narrative=el("section");narrative.id="ft-narrative-health";narrative.className="ft-news-narrative";
  shell.appendChild(narrative);
  const first=existing.firstChild;existing.insertBefore(shell,first);
