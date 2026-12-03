@@ -33,7 +33,6 @@
       ["home","index.html","nav.home"],
       ["integrated","analysis.html","nav.newsVerification"],
       ["audit","financial-audit.html","nav.companyHealth"],
-      ["workbench","risk-workbench.html","nav.modelLab"],
       ["member","member.html","nav.member"]
     ];
     var main=node("div",null,"ft-head-inner");
@@ -46,7 +45,6 @@
     links.forEach(function(item){
       var a=node("a",window.FTLocale?.t?.(item[2])||item[2],"ft-nav-link");
       a.href=item[1];a.setAttribute("data-i18n",item[2]);
-      if(item[0]==="workbench")a.classList.add("ft-nav-lab");
       if(current===item[0])a.setAttribute("aria-current","page");
       nav.appendChild(a);
     });
@@ -419,24 +417,6 @@
     }
     return "";
   }
-  function renderLayoutPreview(target,financial){
-    clear(target);target.hidden=false;
-    var title=section("結果頁配置預覽");
-    title.appendChild(badge("介面示意｜沒有執行分析"));
-    title.appendChild(para("以下只展示實際資料回來後會出現的資訊區塊，不含虛構模型分數、公司資料或新聞。"));
-    var grid=node("div",null,"ft-result-cards");
-    append(grid,[
-      summaryItem("查核結論","等待執行","對應官方證據與時間"),
-      summaryItem("財務篩檢","等待執行","異常指標與原因"),
-      summaryItem("模型可計算性","等待執行","Beneish／Dechow"),
-      summaryItem("來源狀態","等待執行","申報版本與原始連結")
-    ]);title.appendChild(grid);target.appendChild(title);
-    var detail=section(financial?"財務異常與模型明細":"新聞主張與財務交叉核對");
-    var d=node("details");d.appendChild(node("summary","展開資訊欄位示意"));
-    d.appendChild(para(financial?"指標名稱、期間、公式、輸入科目、可計算性、官方資料來源。":"新聞原文、公司與事件日期、官方數據、查核狀態、財務異常與引用證據。"));
-    detail.appendChild(d);target.appendChild(detail);
-  }
-
   function startIntegrated(){
     var p=fromUrl(),ticker=$("#ft-ticker"),query=$("#ft-query"),mode=$("#ft-mode"),button=$("#ft-run"),result=$("#ft-result");
     if(!ticker||!query||!mode||!button)return;
@@ -463,13 +443,6 @@
     attachFile($("#ft-attach"),query,$("#ft-file-note"));
     $("#ft-case-claim")?.addEventListener("click",function(){ticker.value="2330";mode.value="claim";query.value="台積電 2025 年第三季毛利率為 59.5%";runWorkflow(mode.value,ticker.value,query.value,result,button);});
     $("#ft-case-text")?.addEventListener("click",function(){mode.value="text";query.value="保證獲利，穩賺不賠，限時加入投資群組，立即匯款。";runWorkflow(mode.value,"",query.value,result,button);});
-    $("#ft-demo-run")?.addEventListener("click",async function(){
-      if(!window.FTDemo)return;
-      var code=extractTicker(ticker.value)||window.FTCompanies?.findInText?.(ticker.value)?.ticker||p.ticker||"6505";
-      await window.FTDemo.render(result,{mode:mode.value,ticker:code,claim:query.value.trim()});
-      status(L("目前顯示的是前端介面示範，非後端查核結果。","Showing a front-end demonstration, not backend verification."));
-      result.scrollIntoView({behavior:"smooth",block:"start"});
-    });
     $("#ft-form").addEventListener("submit",async function(e){
       e.preventDefault();
       if(button.disabled)return;
@@ -526,16 +499,10 @@
         }else{
           var cause=done[0].reason||done[1].reason||new Error("Not available");
           status(errorMsg(cause),true);
-          result.appendChild(para(L("尚無可取得的實際財務結果，請使用「介面示範」。","No real financial results are currently available. Use UI demo.")));
+          result.appendChild(para(L("本次未取得財務結果，請查看歷史財報與官方來源。","Review historical statements and official sources.")));
         }
       }finally{window.FTProcessing?.finish(processing);button.disabled=false;}
     }
-    $("#ft-audit-demo-run")?.addEventListener("click",async function(){
-      if(!window.FTDemo)return;
-      await window.FTDemo.render(result,{mode:"integrated",ticker:ticker.value.trim()||p.ticker||"6505"});
-      status(L("目前顯示的是前端介面示範，非後端查核結果。","Showing a front-end demonstration, not backend verification."));
-      result.scrollIntoView({behavior:"smooth",block:"start"});
-    });
     $("#ft-audit-form").addEventListener("submit",function(e){e.preventDefault();run();});
     // The primary financial report already queries on page load; advanced checks run only when requested.
   }
