@@ -354,6 +354,8 @@
       if(signal.aborted){status(L("已取消本次新聞查證。","News verification cancelled."));return;}
       window.FTProcessing?.update(L("正在整理查核結果與來源…","Preparing results and sources…"),processing);
       var success=0,errors=[],missing=[];
+      var evidence=node("details",null,"ft-panel ft-external-evidence");evidence.id="ft-news-external";evidence.dataset.ftSection="外部資訊與官方佐證";evidence.dataset.ftSectionEn="External evidence";
+      var summary=node("summary");summary.append(node("span",L("外部資訊與官方佐證","External evidence")),node("small",L("公司財報、相關公告及法說會","Company statements, disclosures and conferences")));evidence.appendChild(summary);
       var claimIndex=jobs.findIndex(function(j){return j.name==="claim";});
       var claimResult=claimIndex>=0&&results[claimIndex].status==="fulfilled"?results[claimIndex].value:null;
       // A financial renderer clears its own container; isolate each model output.
@@ -364,24 +366,28 @@
         var job=jobs[i];
         if(out.status==="fulfilled"){
           var area=node("div",null,"ft-model-result");
+          var primary={news_ml:["ft-news-model","新聞模型與投資導向","News model and investment intent"],claim:["ft-news-claim","主張查證結論","Claim verification"],text:["ft-news-rules","文字風險特徵","Text risk features"]}[job.name];
+          if(primary){area.id=primary[0];area.dataset.ftSection=primary[1];area.dataset.ftSectionEn=primary[2];}
+          var destination=primary?target:evidence;
           try{
             if(job.name==="financial"){window.FTLiveFinancial.render(area,out.value,{claim:claim});window.FTNewsEvidence?.render(area,out.value,claim,claimResult);}
             if(job.name==="news_ml")window.FTNewsML?.render(area,out.value);
              if(job.name==="assessment")renderAssessment(out.value,area);
             if(job.name==="claim")renderClaim(out.value,area);
             if(job.name==="text")renderTextRisk(out.value,area);
-            target.appendChild(area);success++;
+            destination.appendChild(area);success++;
           }catch(e){
             errors.push(job.name+"：結果顯示失敗");
-            area.replaceChildren(modelOutput(out.value,job.name));target.appendChild(area);
+            area.replaceChildren(modelOutput(out.value,job.name));destination.appendChild(area);
           }
         }else if(out.reason&&out.reason.status===404){
           missing.push(job.name);
         }else errors.push(job.name+"："+errorMsg(out.reason||new Error("Unknown error")));
       });
+      if(evidence.children.length>1)target.appendChild(evidence);
       if(success){
         status(missing.length||errors.length?L("部分資料暫時無法取得，以下為本次可用結果。","Some information is unavailable; showing available results."):"");
-        errors.forEach(function(e){target.appendChild(node("div",e,"ft-status ft-error"));});
+        if(errors.length){var errorDetails=node("details",null,"ft-method-details");errorDetails.appendChild(node("summary",L("部分資料取得情形","Source retrieval details")));errors.forEach(function(e){errorDetails.appendChild(node("p",e,"ft-sheet-meta"));});(evidence.isConnected?evidence:target).appendChild(errorDetails);}
         target.scrollIntoView({behavior:"smooth",block:"start"});
       }else{
         status(L("本次查證未能完成，請重新查詢。","Verification could not be completed. Please retry."),true);
