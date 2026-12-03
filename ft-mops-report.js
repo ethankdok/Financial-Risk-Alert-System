@@ -79,7 +79,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
    const modelPeriod=period||year+"Q4";
    const models=await window.FTLiveQuery.archivedModels(ticker,modelPeriod,signal).catch(()=>[]);
    if(seq!==healthRequest||signal?.aborted)return;
-   if(window.FTLiveQuery.renderModels(livePanel,models,modelPeriod))livePanel.hidden=false;
+   livePanel.replaceChildren();window.FTLiveQuery.renderModels(livePanel,models,modelPeriod);livePanel.hidden=false;
   }
   window.FTProcessing?.update(t("正在整理官方公告與財務證據…","Reviewing official disclosures and financial evidence…"),processing);
   const result=archivedResult||await window.FTLiveFinancial.load(ticker,{signal});
@@ -304,7 +304,7 @@ function riskDial(rec,industry){
 
 function renderRiskDashboard(co,rec,prev,industry){
  const root=el("section",null,"ft-fin-risk-dashboard");root.id="ft-fin-risk-dashboard";
- root.appendChild(el("h2",t("歷史財報風險總覽","Historical financial risk overview")+"｜"+(co.short||co.name||company)+" · "+year+" Q4"));
+ root.appendChild(el("h2",t("歷史財務篩檢與同業比較","Historical screening and peer comparison")+"｜"+(co.short||co.name||company)+" · "+year+" Q4"));
  const available=riskModels.filter(m=>riskValue(rec,m)!=null);
  const flagged=available.filter(m=>riskValue(rec,m)>m.cut).length;
  const overall=el("div",null,"ft-fin-risk-overall");
