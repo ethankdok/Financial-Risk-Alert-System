@@ -64,7 +64,11 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
     liveError=e;
     if(seq!==healthRequest)return;
     if(signal?.aborted||e.name==="AbortError")throw e;
-    livePanel.replaceChildren(el("p",t("即時分析未完成：","On-demand analysis did not complete: ")+e.message,"ft-home-muted"));
+    livePanel.replaceChildren();
+    const archived=await window.FTLiveFinancial.load(ticker,{signal}).catch(()=>null);
+    if(seq!==healthRequest||signal?.aborted)return;
+    if(archived)window.FTLiveFinancial.render(livePanel,archived);
+    else livePanel.appendChild(el("p",t("本次即時查詢未完成","Live query did not complete"),"ft-home-muted"));
     const retry=el("button",t("重新執行即時分析","Retry live analysis"),"ft-btn");
     retry.type="button";retry.addEventListener("click",()=>renderLiveHealth(ticker,{live:true,period}));livePanel.appendChild(retry);
    }
@@ -79,7 +83,7 @@ async function renderLiveHealth(ticker,{live=false,period=null}={}){
  }catch(e){
   if(seq!==healthRequest)return;
   if(signal?.aborted||e.name==="AbortError"){const confirmed=liveError?.backendCancelled;const msg=confirmed===true?t("已取消本次分析。","Analysis cancelled."):confirmed===false?t("已送出取消請求，尚未確認停止。","Cancellation requested; stop not confirmed."):t("已取消本次查詢。","Request cancelled.");container.textContent=msg;if(livePanel&&liveError)livePanel.textContent=msg;if(narrative)narrative.textContent=msg;return;}
-  container.replaceChildren(el("p",t("目前無此公司的歷史營運指標或公告紀錄。","No historical operating metrics or disclosure records are available."),"ft-home-muted"));
+  container.replaceChildren();container.hidden=true;
   if(narrative){narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("目前無法取得這家公司的文字比較結果。","Text comparison is currently unavailable for this company."),"ft-home-muted"));window.FTNarrative?.officialCompare?.(narrative,ticker);}
  }finally{window.FTProcessing?.finish(processing);}
 }
