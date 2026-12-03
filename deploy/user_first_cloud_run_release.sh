@@ -36,7 +36,23 @@ clean_checkout(){
   SHA="$(git rev-parse HEAD)"
   git merge-base --is-ancestor d60fa60df0bfc37293bb87b00d100cbec52a3b6f "$SHA" || die "Missing required release fixes"
 }
-smoke(){ python3 scripts/fintrust_user_first_ui_smoke.py --base "$1" --ticker 2330 --strict-full-stack; check_web_store "$1"; }
+smoke(){
+  python3 scripts/fintrust_user_first_ui_smoke.py --base "$1" --ticker 2330 --strict-full-stack
+  check_web_store "$1"
+  python3 - "$1" <<'PY'
+import json, sys
+from urllib.request import Request, urlopen
+body = json.dumps({"text":"保證獲利，現在馬上買進股票，加入投資群組。"}, ensure_ascii=False).encode()
+with urlopen(Request(sys.argv[1]+"/api/news/intelligence", data=body, headers={"Content-Type":"application/json"}), timeout=45) as response:
+    result = json.load(response)
+    signal = result.get("cofacts_screening", {})
+    assert signal.get("status") == "screened" and signal.get("model_version") == "cofacts-svm-v1" and signal.get("label") == "rumor_like", signal
+    assert result.get("summary", {}).get("truth_verdict") == "requires_official_evidence", result
+with urlopen(sys.argv[1]+"/health", timeout=30) as response:
+    assert json.load(response).get("status") == "ok"
+print("PASS deployed Cofacts screening and independent official truth-verdict contract")
+PY
+}
 offline(){
   local venv
   venv="$(mktemp -d)"
@@ -56,8 +72,15 @@ offline(){
 build_context(){
   CTX="$(mktemp -d)"
   # Export tracked files only, and only the paths needed by the existing Dockerfiles.
-  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","fintrust_backend/app/"))))')
+  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","fintrust_backend/app/"))))')
   git archive HEAD -- "${paths[@]}" | tar -x -C "$CTX"
+  [[ -f "${FINTRUST_COFACTS_MODEL_FILE:-}" ]] || die "Set FINTRUST_COFACTS_MODEL_FILE to the supplied private cofacts_svm.json.gz before building"
+  python3 - "$FINTRUST_COFACTS_MODEL_FILE" <<'PY'
+import sys, hashlib
+from pathlib import Path
+assert hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() == "2945e6bf6e370eea524136c658ca2f3a7521b92fb86722ec29b352e1607f619c", "Wrong Cofacts artifact"
+PY
+  cp -- "$FINTRUST_COFACTS_MODEL_FILE" "$CTX/models/cofacts_svm.json.gz"
 }
 stage(){
   [[ ! -e "$STATE" ]] || die "Existing release state: inspect before staging another release"
