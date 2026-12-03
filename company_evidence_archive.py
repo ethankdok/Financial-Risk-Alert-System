@@ -99,6 +99,27 @@ def historical_card(ticker):
     return card
 
 
+def archived_news(ticker):
+    if ticker != "6505":
+        return []
+    from cofacts_screening import screen
+    rows = [
+        {"title":"台塑四寶第三季獲利增加，台塑化獲利創高","lead":"煉油產能利用率及產品銷量回升，外銷油品價差擴大。",
+         "published_at":"2026-10-12","url":"https://www.cna.com.tw/news/afe/202610120197.aspx"},
+        {"title":"台塑四寶十月合計營收 1639 億元","lead":"台塑化因煉油設備定檢，產量減少，十月營收較九月下降。",
+         "published_at":"2026-11-06","url":"https://www.cna.com.tw/news/afe/202611060177.aspx"},
+        {"title":"台塑化公布 11 月 23 日油價維持不變","lead":"汽油與柴油價格維持原價，已連續十週未調整。",
+         "published_at":"2026-11-22","url":"https://www.cna.com.tw/news/ahel/202611220086.aspx"},
+    ]
+    for row in rows:
+        row.update(source="中央通訊社",content_scope="歷史新聞摘要")
+        try:
+            row["model_result"]=screen(row["title"]+"\n"+row["lead"])
+        except (OSError,ValueError):
+            row["model_result"]={"status":"unavailable"}
+    return rows
+
+
 def enrich_job(job):
     """Add historical public records only when that source has no results.
     Keep live source statuses and historical announcement dates distinguishable.
@@ -114,6 +135,10 @@ def enrich_job(job):
             result[key]={**original,"items":[{"date":r[date_key],"title":r["title"],"source_url":r["source_url"],
                 "source":r["source_name"],"kind":"archived_disclosure" if key=="disclosures" else "archived_conference",
                 "source_scope":"歷史公告索引","text":r.get("text"),"reference_url":r.get("reference_url"),"presentation_index":r.get("presentation_index")} for r in card[archive_key]],"archive_used":True}
+    if not (result.get("news") or {}).get("articles"):
+        articles=archived_news(str(job["ticker"]))
+        if articles:
+            result["news"]={**(result.get("news") or {}),"articles":articles,"archive_used":True,"source":"中央通訊社"}
     if card["annual_scores"]:
         result["historical_financial"]={"company_name":card["company_name"],"scores":card["annual_scores"]}
     return result
