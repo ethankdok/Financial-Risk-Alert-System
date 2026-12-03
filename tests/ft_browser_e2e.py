@@ -139,8 +139,37 @@ with sync_playwright() as pw:
     expect(page.locator("body")).not_to_contain_text("已取得後端資料")
     page.unroute("**/api/financial/live-query/jobs",live_create)
     page.unroute("**/api/financial/live-query/jobs/"+job_id+"/advance",live_advance)
+    # Pending dialog with deliberately held synthetic worker response.
+    pending_routes=[]
+    cancelled_ids=[]
+    def held_advance(route):
+        pending_routes.append(route)
+    def stop_job(route):
+        cancelled_ids.append(job_id)
+        route.fulfill(json={"success":True,"data":{"id":job_id,"state":"cancelled","stage":"cancelled"}})
+    page.route("**/api/financial/live-query/jobs",live_create)
+    page.route("**/api/financial/live-query/jobs/"+job_id+"/advance",held_advance)
+    page.route("**/api/financial/live-query/jobs/"+job_id+"/cancel",stop_job)
+    page.locator("#ft-live-query-run").click()
+    expect(page.locator("#ft-processing-dialog")).to_be_visible()
+    expect(page.locator(".ft-progress-stage")).to_contain_text("正在核對上市櫃公司資料")
+    page.locator(".ft-progress-close").click()
+    expect(page.get_by_text("風險評估中，確定要取消動作？")).to_be_visible()
+    page.get_by_role("button",name="繼續評估").click()
+    assert cancelled_ids==[]
+    page.locator(".ft-progress-close").click()
+    page.get_by_role("button",name="確認取消").click()
+    expect(page.locator("#ft-processing-dialog")).to_be_hidden(timeout=30000)
+    expect(page.locator("#ft-live-query-report")).to_contain_text("已取消本次分析")
+    assert cancelled_ids==[job_id]
+    for held in pending_routes:
+        try: held.abort()
+        except Exception: pass
+    page.unroute("**/api/financial/live-query/jobs",live_create)
+    page.unroute("**/api/financial/live-query/jobs/"+job_id+"/advance",held_advance)
+    page.unroute("**/api/financial/live-query/jobs/"+job_id+"/cancel",stop_job)
     page.route("**/api/financial/live-query/jobs", isolated_live_job)
-    passed("typed ticker/quarter routing, current-risk-first layout, incomplete score and no connection labels")
+    passed("typed ticker/quarter routing, current-risk-first layout, incomplete score, pending and confirmed cancellation")
 
     page.locator("#ft-language-toggle").click()
     expect(page.locator("h1")).to_have_text("Company health")
