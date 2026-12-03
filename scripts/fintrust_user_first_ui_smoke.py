@@ -50,10 +50,7 @@ def main() -> int:
     static = [
         ("/", "ft-home-query"),
         ("/analysis.html", "ft-form"),
-        ("/risk-workbench.html", "wb-dashboard"),
-        ("/ft-workbench.js", "wb-training"),
         ("/financial-audit.html", "ft-sheet-report"),
-        ("/member-demo.html", "ft-member-panel"),
         ("/ft-site.css", ".ft-app"),
         ("/ft-site.js", "window.FTLiveFinancial"),
         ("/ft-company-search.js", "FTCompanies"),
@@ -63,7 +60,6 @@ def main() -> int:
         ("/ft-mops-report.js", "beneish"),
         ("/ft-mops-data.json", '"industries"'),
         ("/ft-i18n.js", "FTLocale"),
-        ("/ft-demo.js", "FTDemo"),
         ("/ft-file-reader.js", "FTFileReader"),
         ("/login.html", "member-auth.js"),
         ("/register.html", "member-auth.js"),
@@ -79,22 +75,14 @@ def main() -> int:
             print(f"FAIL static {path}: {exc}")
             failures.append(path)
 
-    # Exercise real demo computations, not just static page availability.
-    try:
-        code, body = fetch(args.base, "/api/workbench/demo", body={"algorithm":"lr","scenario":"A","smote":True})
-        d = parse_json(body).get("data", {})
-        train, pred = d.get("training", {}), d.get("prediction", {})
-        ok = (code == 200 and d.get("data_mode") == "synthetic_workbench"
-              and sum(map(sum, train["confusion_matrix"])) == train["test_count"]
-              and abs(pred["base_value"] + sum(x["shap"] for x in pred["contributions"]) - pred["prediction"]) < 1e-8)
-        print(f"{'PASS' if ok else 'FAIL'} synthetic workbench computation: HTTP {code}")
-        if not ok:
-            failures.append("/api/workbench/demo")
-    except (URLError, KeyError, TypeError, ValueError) as exc:
-        print(f"FAIL synthetic workbench: {exc}")
-        failures.append("/api/workbench/demo")
+    for retired in ("/risk-workbench.html", "/member-demo.html"):
+        code, _ = fetch(args.base, retired)
+        print(f"{'PASS' if code == 404 else 'FAIL'} retired page {retired}: HTTP {code}")
+        if code != 404:
+            failures.append(retired)
 
     probes = [
+        ("/api/financial/companies/6505/historical-evidence", lambda d: d.get("success") is True and len((d.get("data") or {}).get("key_metrics",[])) >= 8 and len((d.get("data") or {}).get("material_events",[])) >= 3 and len((d.get("data") or {}).get("investor_conferences",[])) >= 2),
         ("/api/financial/health", lambda d: d.get("success") is True and
          (d.get("data") or {}).get("status") == "ok"),
         ("/api/financial/companies", lambda d: d.get("success") is True and
