@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>企業健檢｜FinTrust</title><link rel="stylesheet" href="ft-site.css"><script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-processing.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-demo.js"></script><script defer src="ft-live-financial.js"></script><script defer src="ft-site.js"></script><script defer src="ft-narrative.js"></script><script defer src="ft-live-query.js"></script><script defer src="ft-mops-report.js"></script>
+<title>企業健檢｜FinTrust</title><link rel="stylesheet" href="ft-site.css"><script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-processing.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-live-financial.js"></script><script defer src="ft-site.js"></script><script defer src="ft-narrative.js"></script><script defer src="ft-live-query.js"></script><script defer src="ft-mops-report.js"></script>
 </head><body class="ft-app" data-ft-page="audit"><header id="ft-header"></header>
 <main class="ft-wrap ft-report-page">
-<div class="ft-page-title"><h1 data-i18n="nav.companyHealth">企業健檢</h1><a class="ft-btn" href="risk-workbench.html" data-ft-en="Model Lab">模型實驗室</a></div>
+<div class="ft-page-title"><h1 data-i18n="nav.companyHealth">企業健檢</h1></div>
 <nav class="ft-health-jumplinks" aria-label="健檢內容">
 <a href="#ft-live-query-report" data-ft-en="Current risk dashboard">財報風險總覽</a><a href="#ft-archived-financial" data-ft-en="Historical statements and scores">歷史財報與分數</a>
 <a href="#ft-narrative-health" data-i18n="health.jsd">文字漂移（JSD）</a>
@@ -28,9 +28,9 @@
 <div id="ft-live-dashboard" aria-live="polite"></div>
 <details class="ft-health-advanced"><summary data-i18n="health.advanced">進階查核操作</summary>
 <div class="ft-panel-heading"><h2 data-i18n="audit.otherCompany">查核其他公司</h2><a href="financial-integrity.html" class="ft-inline-link" data-i18n="audit.advanced">完整分析工作台</a></div>
-<form id="ft-audit-form" class="ft-audit-inline"><label for="ft-audit-ticker" data-i18n="audit.ticker">公司代號</label><input id="ft-audit-ticker" class="ft-input" inputmode="numeric" pattern="[0-9]{4,6}" placeholder="例：1785" required><button type="button" id="ft-audit-demo-run" class="ft-btn ft-btn-muted" data-i18n="demo.open">介面示範</button><button type="submit" class="ft-btn ft-btn-primary" id="ft-audit-run" data-i18n="audit.backendRun">執行查核</button></form>
+<form id="ft-audit-form" class="ft-audit-inline"><label for="ft-audit-ticker" data-i18n="audit.ticker">公司代號</label><input id="ft-audit-ticker" class="ft-input" inputmode="numeric" pattern="[0-9]{4,6}" placeholder="例：1785" required><button type="submit" class="ft-btn ft-btn-primary" id="ft-audit-run" data-i18n="audit.backendRun">執行查核</button></form>
 <div id="ft-status" class="ft-status" role="status" aria-live="polite" hidden></div><a id="ft-advanced-link" class="ft-inline-link" href="financial-integrity.html"></a>
 </details>
 </section>
 <div id="ft-result" class="ft-result" hidden aria-live="polite"></div>
-</main><footer class="ft-footer ft-minimal-footer"><div class="ft-wrap"><span>© FinTrust</span></div></footer></body></html>
+</main><footer class="ft-footer ft-minimal-footer"><div class="ft-wrap"><span>© Mind the GAAP</span></div></footer></body></html>
