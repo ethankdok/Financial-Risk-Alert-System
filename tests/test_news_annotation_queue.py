@@ -7,7 +7,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from scripts.build_news_annotation_queue import make_queue, reconcile, open_csv, CANDIDATE_FIELDS
+from scripts.build_news_annotation_queue import make_queue, reconcile, open_csv, CANDIDATE_FIELDS, prioritize_confusing_cases
 
 def zipped_csv(path: Path, rows: list[dict]) -> None:
     import io
@@ -72,6 +72,29 @@ class NewsQueueTests(unittest.TestCase):
             make_queue(*paths,root/"candidates_again.csv",limit=20)
             with open_csv(root/"candidates_again.csv") as r:
                 self.assertEqual(rows,list(r))
+
+    def test_model_confusion_triage_has_no_ground_truth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            queue=root/"candidate.csv"
+            make_queue(*self.prepare(root),queue,limit=12)
+            out=root/"supervisor_triage.csv"
+            report=prioritize_confusing_cases(queue,out)
+            self.assertEqual(report["ranked_count"],3)
+            with open_csv(out) as reader:
+                rows=list(reader)
+            self.assertEqual(len(rows),3)
+            self.assertEqual({r["sample_id"] for r in rows},
+                             {r["sample_id"] for r in list(open_csv(queue).__enter__())} if False else
+                             set(x["sample_id"] for x in self._read_queue(queue)))
+            self.assertTrue(all(r["label_source"]=="sampling_hint_not_ground_truth" for r in rows))
+            self.assertTrue(all(0<=float(r["model_uncertainty_rank"])<=1 for r in rows))
+            self.assertNotIn("investment_inducement",rows[0])
+
+    @staticmethod
+    def _read_queue(path):
+        with open_csv(path) as r:
+            return list(r)
 
     def test_dual_review_promotes_consensus_only(self):
         with tempfile.TemporaryDirectory() as tmp:

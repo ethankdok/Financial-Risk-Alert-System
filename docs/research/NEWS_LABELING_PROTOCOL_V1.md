@@ -34,6 +34,13 @@ Cofacts 是群眾協作來源；它的 RUMOR / NOT_RUMOR / OPINIONATED / NOT_ART
 
 所有候選資料的 label_source 都是 source_hint_only，兩個二元訓練標籤欄保持空白。
 
+## 依模型不確定度安排優先複核
+初步候選篩選還可選擇下列指令建立 Supervisor（非標註者）工作表：
+
+    python scripts/build_news_annotation_queue.py triage --queue data/news_review_candidates.csv --output data/news_uncertainty_triage.csv
+
+系統會列出 TF-IDF/LR 初步模型最不確定的項目、模型與可解釋詞彙規則明顯不一致的項目、以及 Cofacts 回覆本身互相衝突的項目。這些僅用來安排審核優先順序，不產生 Y，也不展示給盲審標註者；因為初版模型使用示例語料，輸出只能作為相對排序的參考，不能解讀為已校準的真假機率。
+
 ## 雙審與裁決
 用 docs/research/templates/news_dual_reviewer_annotations.csv 建立 reviews.csv，每筆需兩名不同審查者獨立判讀兩個語言二元標籤。不得參照模型輸出抄答案；先看盲審表，事實查核欄再核對外部查核來源。可追加審查筆記與完整來源 URL。
 
