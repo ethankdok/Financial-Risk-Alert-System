@@ -86,8 +86,12 @@ def job_api(path, body=None):
         return json.load(response)["data"]
 with urlopen(sys.argv[1]+"/api/financial/live-query/health", timeout=30) as response:
     readiness = json.load(response)["data"]
-    assert readiness["cases_runtime"] and readiness["cofacts_runtime"], readiness
-print("PASS FastAPI original Cases and Cofacts model artifact readiness")
+    assert readiness["cases_runtime"] and readiness["cofacts_runtime"] and readiness["dual_runtime"], readiness
+print("PASS FastAPI original Cases, Cofacts and dual model artifact readiness")
+with urlopen(sys.argv[1]+"/api/financial/python/v1/company/8927/2025Q4",timeout=30) as response:
+    dual=json.load(response)["data"]["risk_models"]
+assert len(dual)==2 and all(m["status"]=="ok" and m["prediction"] in ("Y","N") for m in dual),dual
+print("PASS annual and quarterly actual saved Python pipelines")
 job = job_api("", {"ticker":"2330"})
 try:
     assert job["state"] == "ready" and job["required_periods"]
@@ -120,7 +124,7 @@ offline(){
 build_context(){
   CTX="$(mktemp -d)"
   # Export tracked files only, and only the paths needed by the existing Dockerfiles.
-  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","cases_runtime/","fintrust_backend/app/"))))')
+  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","cases_runtime/","dual_runtime/","fintrust_backend/app/"))))')
   git archive HEAD -- "${paths[@]}" | tar -x -C "$CTX"
   [[ -f "${FINTRUST_COFACTS_MODEL_FILE:-}" ]] || die "Set FINTRUST_COFACTS_MODEL_FILE to the supplied private cofacts_svm.json.gz before building"
   python3 - "$FINTRUST_COFACTS_MODEL_FILE" <<'PY'
@@ -145,6 +149,18 @@ with zipfile.ZipFile(archive) as z:
 PY
   # Validate imports and exact source files before spending Cloud Build quota.
   for module in pipeline fetcher financials; do python3 -m py_compile "$CTX/cases_runtime/$module.py"; done
+  [[ -f "${FINTRUST_DUAL_RUNTIME_FILE:-}" ]] || die "Set FINTRUST_DUAL_RUNTIME_FILE to fintrust_dual_runtime.zip"
+  python3 - "$FINTRUST_DUAL_RUNTIME_FILE" "$CTX/dual_runtime" <<'PY'
+import hashlib,sys,zipfile
+from pathlib import Path
+archive,target=Path(sys.argv[1]),Path(sys.argv[2])
+assert hashlib.sha256(archive.read_bytes()).hexdigest()=="40b419fa4d3d6196c91b0512d52e1cc2a5f146ca9f46213b1f308ad5c678bafd","Wrong dual model artifact"
+expected={"adaptive_experiment.py","archived_raw_features.json","compare_una3_et8_mf2.py","examples/annual_request.json","examples/quarter_request.json","models/annual_original_DecisionTree.joblib","models/quarter_original_SVM.joblib","python_predict_core.py","quarter_grade.py","runtime_manifest.json","source_text/__init__.py","source_text/metrics.py","source_text/parser.py","train_python_candidates.py"}
+with zipfile.ZipFile(archive) as z:
+    assert set(z.namelist())==expected and len(z.namelist())==len(expected)
+    for n in expected:
+        p=target/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(z.read(n))
+PY
 }
 stage(){
   [[ ! -e "$STATE" ]] || die "Existing release state: inspect before staging another release"
