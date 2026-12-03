@@ -25,6 +25,24 @@ class LiveQueryTests(unittest.TestCase):
         self.assertEqual(q.required_periods("2025Q4"), ["2025Q4","2025Q3","2024Q4","2023Q4"])
         self.assertEqual(q.required_periods("2025Q3")[0], "2025Q3")
 
+    def test_report_type_dispatch(self):
+        from app.services import dual_model as d
+        annual=q.new_job(q.JobInput(ticker="8927",period="2025Q4",report_type="annual"))
+        quarter=q.new_job(q.JobInput(ticker="8927",period="2025Q4",report_type="quarter"))
+        self.assertEqual(annual["required_periods"],["2025Q4","2024Q4","2023Q4"])
+        self.assertIn("2025Q3",quarter["required_periods"])
+        for job,kind in ((annual,"annual"),(quarter,"quarter")):
+            job.update(stage="model",company={"ticker":"8927"})
+            self.assertEqual(q.worker_data(job)["report_type"],kind)
+            with patch.object(d,"core"),patch.object(d,"archive",return_value={}),patch.object(d,"live_features",return_value={}),patch.object(d,"infer_features",side_effect=lambda payload,source:payload):
+                results=d.company_models("8927","2025Q4",[],kind)
+                self.assertEqual([r["report_type"] for r in results],[kind])
+        with self.assertRaises(HTTPException):
+            q.new_job(q.JobInput(ticker="8927",period="2025Q3",report_type="annual"))
+        with patch.object(q,"latest_period",return_value="2026Q3"):
+            self.assertEqual(q.new_job(q.JobInput(ticker="8927",report_type="annual"))["period"],"2025Q4")
+            self.assertEqual(q.new_job(q.JobInput(ticker="8927",report_type="quarter"))["period"],"2026Q3")
+
     def test_dual_model_stage_and_text_privacy(self):
         job=q.new_job(q.JobInput(ticker="1806",period="2025Q3"))
         job.update(company={"ticker":"1806"},stage="calculate",periods=[{"period":"2025Q3","_model_text":{"x":"private"}}])
