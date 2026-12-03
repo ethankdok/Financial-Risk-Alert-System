@@ -38,7 +38,8 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.goto(WEB + "/")
     expect(page.locator("#ft-home-query")).to_be_visible()
-    expect(page.locator("#ft-top-nav a")).to_have_count(4)
+    expect(page.locator("#ft-top-nav a")).to_have_count(5)
+    expect(page.locator('#ft-top-nav a[href="risk-workbench.html"]')).to_have_count(1)
     assert "gradient" in page.locator("body").evaluate("(el)=>getComputedStyle(el).backgroundImage")
     assert page.locator(".ft-chat").evaluate("(el)=>getComputedStyle(el).backgroundColor") == "rgba(255, 255, 255, 0.82)"
     page.locator("#ft-home-query").fill("2330")
@@ -147,6 +148,11 @@ with sync_playwright() as pw:
     expect(page.locator("#ft-result")).to_contain_text("後端模型輸出與執行依據")
     passed("actual news risk API score is visible in the result page")
     page.locator("#ft-mode").select_option("claim")
+    page.locator("#ft-query").fill("台積電財報敘述" * 800)
+    page.locator("#ft-run").click()
+    expect(page.locator("#ft-status")).to_contain_text("5,000")
+    expect(page.locator("#ft-run")).to_be_enabled()
+    passed("long document claim fails closed rather than silently verifying a truncated excerpt")
 
     attach(page,"claim.txt","text/plain",FIXTURE.encode(),FIXTURE)
     attach(page,"claim.csv","text/csv",b"metric,value\nRevenue,12345","Revenue,12345")
@@ -218,6 +224,11 @@ with sync_playwright() as pw:
     assert response.value.ok and response.value.json()["data"]["training"]["algorithm"]=="dt"
     expect(page.locator("#wb-run")).to_be_enabled()
     passed("synthetic model lab actual training/prediction/SHAP, text mining and separated MOPS evidence")
+    with page.expect_response(lambda r:r.url.endswith("/api/analyze") and r.request.method=="POST") as live_rule:
+        page.locator("#wb-news-live-run").click()
+    assert live_rule.value.ok, live_rule.value.status
+    expect(page.locator("#wb-news-live-result")).to_contain_text(str(live_rule.value.json()["score"])+"/100")
+    passed("Model Lab shows actual backend text-risk rules separate from synthetic wordlist")
     assert not errors, errors
     browser.close()
     print("CORE BROWSER E2E PASSED",flush=True)
