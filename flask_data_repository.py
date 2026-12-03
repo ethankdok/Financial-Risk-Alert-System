@@ -48,6 +48,9 @@ class FlaskDataRepository(Protocol):
     def update_member(self, uid: str, fields: dict[str, Any]) -> dict[str, Any] | None: ...
     def set_member_password_hash(self, uid: str, password_hash: str) -> None: ...
     def get_member_password_hash(self, uid: str) -> str | None: ...
+    def save_member_analysis(self, member_uid: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+    def list_member_analyses(self, member_uid: str, limit: int = 50) -> list[dict[str, Any]]: ...
+    def delete_member_analysis(self, member_uid: str, job_id: str) -> bool: ...
     def list_watchlist(self, member_uid: str) -> list[dict[str, Any]]: ...
     def upsert_watchlist_item(self, member_uid: str, payload: dict[str, Any]) -> dict[str, Any]: ...
     def update_watchlist_item(self, member_uid: str, ticker: str, fields: dict[str, Any]) -> dict[str, Any] | None: ...
@@ -510,6 +513,30 @@ class SqliteFlaskDataRepository:
             row = connection.execute("SELECT password_hash FROM member_credentials WHERE member_uid=?", (uid,)).fetchone()
         return str(row["password_hash"]) if row else None
 
+    def _ensure_member_analyses(self, connection):
+        connection.execute("""CREATE TABLE IF NOT EXISTS member_saved_analyses (
+            member_uid TEXT NOT NULL, job_id TEXT NOT NULL, saved_at TEXT NOT NULL,
+            payload TEXT NOT NULL, PRIMARY KEY(member_uid,job_id))""")
+
+    def save_member_analysis(self, member_uid: str, payload: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as connection:
+            self._ensure_member_analyses(connection)
+            connection.execute("""INSERT INTO member_saved_analyses(member_uid,job_id,saved_at,payload)
+                VALUES(?,?,?,?) ON CONFLICT(member_uid,job_id) DO UPDATE SET saved_at=excluded.saved_at,payload=excluded.payload""",
+                (member_uid,payload["id"],payload["saved_at"],json.dumps(payload,ensure_ascii=False)))
+        return payload
+
+    def list_member_analyses(self, member_uid: str, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            self._ensure_member_analyses(connection)
+            return [json.loads(row["payload"]) for row in connection.execute(
+                "SELECT payload FROM member_saved_analyses WHERE member_uid=? ORDER BY saved_at DESC LIMIT ?",(member_uid,limit))]
+
+    def delete_member_analysis(self, member_uid: str, job_id: str) -> bool:
+        with self._connect() as connection:
+            self._ensure_member_analyses(connection)
+            return connection.execute("DELETE FROM member_saved_analyses WHERE member_uid=? AND job_id=?",(member_uid,job_id)).rowcount > 0
+
     def list_watchlist(self, member_uid: str) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
@@ -889,6 +916,21 @@ class FirestoreFlaskDataRepository:
 
     def get_member_password_hash(self, uid: str) -> str | None:
         raise RuntimeError("Firestore member password storage is disabled; use managed member authentication.")
+
+    def save_member_analysis(self, member_uid: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self.client.collection("members").document(member_uid).collection("saved_analyses").document(payload["id"]).set(payload)
+        return payload
+
+    def list_member_analyses(self, member_uid: str, limit: int = 50) -> list[dict[str, Any]]:
+        ref = self.client.collection("members").document(member_uid).collection("saved_analyses")
+        return [d.to_dict() for d in ref.order_by("saved_at", direction=self.firestore.Query.DESCENDING).limit(limit).stream()]
+
+    def delete_member_analysis(self, member_uid: str, job_id: str) -> bool:
+        ref = self.client.collection("members").document(member_uid).collection("saved_analyses").document(job_id)
+        if not ref.get().exists:
+            return False
+        ref.delete()
+        return True
 
     def list_watchlist(self, member_uid: str) -> list[dict[str, Any]]:
         rows = self._collection_rows(f"members/{member_uid}/watchlist")
