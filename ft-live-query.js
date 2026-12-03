@@ -37,7 +37,7 @@ async function cancelJob(id){
   return j.state==="cancelled";
  }catch(_){return false;}
 }
-async function run(ticker,{period,signal,onProgress=()=>{}}={}){
+async function run(ticker,{period,reportType="quarter",signal,onProgress=()=>{}}={}){
  let id=null,finished=false,cancelPromise=null;
  const cancel=()=>{if(id&&!cancelPromise&&!finished)cancelPromise=cancelJob(id);};
  const cancelled=async()=>{
@@ -52,7 +52,7 @@ async function run(ticker,{period,signal,onProgress=()=>{}}={}){
   if(signal?.aborted)throw new DOMException("Cancelled before start","AbortError");
   onProgress(states.company());
   // Do not abort job creation: capture the server ID even if the user cancels during startup.
-  let j=await api("","POST",{ticker:String(ticker),period:period||null});id=j.id;
+  let j=await api("","POST",{ticker:String(ticker),period:period||null,report_type:reportType});id=j.id;
   if(signal?.aborted)return await cancelled();
   for(let i=0;i<20&&j.state!=="complete";i++){
    if(signal?.aborted)return await cancelled();
@@ -80,8 +80,8 @@ function hrefSafe(url){
  try{const u=new URL(url);return u.protocol==="https:"?u.href:null;}catch(_){return null;}
 }
 function sourceLink(url,label){const href=hrefSafe(url);if(!href)return el("span",label);const a=el("a",label,"ft-inline-link");a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;}
-function renderModels(target,models,period){
- const rows=Array.isArray(models)?models:[],valid=rows.filter(m=>m.status==="ok"&&["Y","N"].includes(m.prediction));
+function renderModels(target,models,period,reportType="quarter"){
+ const rows=Array.isArray(models)?models:[],valid=rows.filter(m=>m.report_type===reportType&&m.status==="ok"&&["Y","N"].includes(m.prediction));
  const block=el("section",null,"ft-live-section ft-dual-model");block.id="ft-dual-model-risk";block.dataset.ftSection="財報不實風險預測";block.dataset.ftSectionEn="Misstatement risk prediction";
  block.appendChild(el("h3",t("財報不實風險預測","Financial misstatement risk prediction")));
  block.appendChild(el("p",period+" · "+t("依訓練完成的分類模型預測","Trained classifier output"),"ft-sheet-meta"));
@@ -89,7 +89,7 @@ function renderModels(target,models,period){
  const label=k=>{const name=k.replace(/_(JSD|Cosine)$/,"");return t(labels[name]||name,name)+k.slice(name.length).replace("_"," ");};
  const modelName=m=>m.report_type==="annual"?t("年報 Decision Tree","Annual Decision Tree"):t("季報 SVM","Quarterly SVM");
  const cards=el("div",null,"ft-result-cards ft-primary-classification");
- for(const kind of period.endsWith("Q4")?["annual","quarter"]:["quarter"]){
+ for(const kind of [reportType]){
   const m=valid.find(r=>r.report_type===kind),card=el("section",null,"ft-mini-card ft-model-classification "+(m?(m.prediction==="Y"?"ft-model-alert":"ft-model-neutral"):"ft-model-unavailable"));
   card.appendChild(el("h4",modelName({report_type:kind})));
   if(m){
@@ -101,7 +101,7 @@ function renderModels(target,models,period){
   cards.appendChild(card);
  }
  block.appendChild(cards);
- if(valid.length===2&&valid[0].prediction!==valid[1].prediction)block.appendChild(el("p",t("年報與季報模型結論不同，請分別檢視各模型的判斷依據。","Annual and quarterly predictions differ; review each model separately."),"ft-sheet-meta"));
+
  block.appendChild(el("p",t("Y 為模型警示；N 為未觸發模型警示，均非財報真偽的確定結論。","Y is a model flag; N is no model flag. Neither establishes whether a filing is false."),"ft-sheet-meta"));
  if(valid.length){
   const evidence=el("section",null,"ft-model-evidence");evidence.id="ft-model-evidence";evidence.dataset.ftSection="模型判斷依據";evidence.dataset.ftSectionEn="Model decision evidence";
@@ -139,8 +139,8 @@ function renderModels(target,models,period){
  }
  target.appendChild(block);return valid.length>0;
 }
-async function archivedModels(ticker,period,signal){
- const response=await fetch("/api/financial/python/v1/company/"+encodeURIComponent(ticker)+"/"+encodeURIComponent(period),{signal,cache:"no-store"});
+async function archivedModels(ticker,period,signal,reportType="quarter"){
+ const response=await fetch("/api/financial/python/v1/company/"+encodeURIComponent(ticker)+"/"+encodeURIComponent(period)+"?report_type="+encodeURIComponent(reportType),{signal,cache:"no-store"});
  if(!response.ok)return [];
  const payload=await response.json();return payload.data?.risk_models||[];
 }
@@ -150,8 +150,8 @@ function render(target,j,{externalTarget=null}={}){
  root.appendChild(el("h2",t("財報風險總覽","Financial risk overview")+"｜"+(company.name||j.ticker)+"（"+j.ticker+"）"));
  const periods=Array.isArray(j.periods)?j.periods:[],required=j.required_periods||[];
  const statusLabels={available:t("取得成功","Available"),missing:t("查無財報","Not found"),blocked:t("來源拒絕請求","Source refused"),network:t("連線失敗","Network error"),not_attempted:t("未繼續下載","Not attempted"),identity_rejected:t("身分／期間驗證未通過","Identity rejected"),extraction_error:t("解析失敗","Parse error"),missing_fields:t("欄位不足","Missing fields"),timeout_or_error:t("逾時／失敗","Timeout/error")};
- root.appendChild(el("p",j.period+"｜"+(financial.period_basis||"")+"｜MOPS","ft-sheet-meta"));
- renderModels(root,j.risk_models,j.period);
+ root.appendChild(el("p",j.period+"｜"+(j.report_type==="annual"?t("年報","Annual report"):t("季報","Quarterly report"))+"｜MOPS","ft-sheet-meta"));
+ renderModels(root,j.risk_models,j.period,j.report_type||"quarter");
  const auxiliary=el("section",null,"ft-live-section");auxiliary.id="ft-current-financial-screening";auxiliary.dataset.ftSection="財務指標輔助篩檢";auxiliary.dataset.ftSectionEn="Supplementary financial screening";auxiliary.appendChild(el("h3",t("Beneish／Dechow 財務指標輔助篩檢","Beneish / Dechow supplementary screening")));root.appendChild(auxiliary);
  const modelValues=[{value:financial.beneish?.M_Score,cut:-1.78},{value:financial.dechow?.F_Score,cut:1}];
  const computable=modelValues.filter(m=>m.value!==null&&m.value!==undefined&&Number.isFinite(Number(m.value)));
@@ -181,7 +181,7 @@ function render(target,j,{externalTarget=null}={}){
  const actions=el("div",null,"ft-snapshot-actions");
  const feedback=el("p",null,"ft-sheet-meta");feedback.setAttribute("role","status");
  const excel=el("a",t("下載 Excel 分析報告","Download Excel report"),"ft-btn ft-btn-primary");excel.href=base+"/"+encodeURIComponent(j.id)+"/excel";actions.appendChild(excel);
- const memberAction=(title,url,body,success)=>{const b=el("button",title,"ft-btn");b.type="button";b.addEventListener("click",async()=>{b.disabled=true;feedback.textContent=t("正在儲存…","Saving…");try{const r=await fetch(url,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(r.status===401){feedback.replaceChildren(el("span",t("請先登入會員。","Please sign in. ")));const a=el("a",t("前往登入","Sign in"),"ft-inline-link");a.href="login.html?next="+encodeURIComponent("financial-audit.html?ticker="+j.ticker+"&period="+j.period);feedback.appendChild(a);return;}if(!r.ok)throw Error("Save failed");feedback.textContent=success;}catch(_){feedback.textContent=t("儲存未完成，請重試。","Could not save. Please retry.");}finally{b.disabled=false;}});actions.appendChild(b);};
+ const memberAction=(title,url,body,success)=>{const b=el("button",title,"ft-btn");b.type="button";b.addEventListener("click",async()=>{b.disabled=true;feedback.textContent=t("正在儲存…","Saving…");try{const r=await fetch(url,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(r.status===401){feedback.replaceChildren(el("span",t("請先登入會員。","Please sign in. ")));const a=el("a",t("前往登入","Sign in"),"ft-inline-link");a.href="login.html?next="+encodeURIComponent("financial-audit.html?ticker="+j.ticker+"&period="+j.period+"&report_type="+(j.report_type||"quarter"));feedback.appendChild(a);return;}if(!r.ok)throw Error("Save failed");feedback.textContent=success;}catch(_){feedback.textContent=t("儲存未完成，請重試。","Could not save. Please retry.");}finally{b.disabled=false;}});actions.appendChild(b);};
  memberAction(t("儲存分析摘要","Save analysis summary"),"/api/member/analysis-history",{job_id:j.id},t("已儲存至我的分析紀錄。","Saved to My analyses."));
  memberAction(t("追蹤公司","Follow company"),"/api/member/watchlist",{ticker:j.ticker,alert_enabled:true},t("已加入追蹤公司。","Added to watchlist."));
  root.append(actions,feedback);
