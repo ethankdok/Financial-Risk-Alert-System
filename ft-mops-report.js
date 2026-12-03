@@ -44,20 +44,24 @@ let healthRequest=0;
 async function renderLiveHealth(ticker){
  const container=$("#ft-live-dashboard");if(!container)return;
  const seq=++healthRequest;
+ const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
+ const signal=window.FTProcessing?.signal(processing);
  const narrative=$("#ft-narrative-health");
  if(narrative) narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("正在讀取此公司的文字資料…","Loading text evidence for this company…"),"ft-home-muted"));
  container.replaceChildren(el("p",t("正在讀取企業營運指標…","Retrieving company financial indicators…"),"ft-sheet-meta"));
- if(!window.FTLiveFinancial){container.textContent=t("營運指標介面尚未載入","Financial API module unavailable");return;}
+ if(!window.FTLiveFinancial){container.textContent=t("營運指標介面尚未載入","Financial API module unavailable");window.FTProcessing?.finish(processing);return;}
  try{
-  const result=await window.FTLiveFinancial.load(ticker);
-  if(seq!==healthRequest)return;
+  const result=await window.FTLiveFinancial.load(ticker,{signal});
+  if(seq!==healthRequest||signal?.aborted)return;
+  window.FTProcessing?.update(t("正在呈現財務與文字分析結果…","Rendering financial and text results…"),processing);
   window.FTLiveFinancial.render(container,result);
   if(narrative&&window.FTNarrative?.renderFromCard)window.FTNarrative.renderFromCard(narrative,result.card,ticker);
  }catch(e){
   if(seq!==healthRequest)return;
+  if(signal?.aborted){container.textContent=t("已取消本次企業健檢查詢。","Company health-check request cancelled.");if(narrative)narrative.textContent=t("已取消本次查詢。","Request cancelled.");return;}
   container.replaceChildren(el("p",t("目前沒有這家公司的既有後端財務分析結果；可使用上方已收錄的財報指標，或進入介面示範。","No connected financial analysis was found for this company. Use the uploaded financial snapshot or UI demo."),"ft-home-muted"));
   if(narrative){narrative.replaceChildren(el("h2",t("文字漂移與敘事差異","Text drift & narrative changes")),el("p",t("目前無法取得這家公司的文字比較結果。","Text comparison is currently unavailable for this company."),"ft-home-muted"));window.FTNarrative?.officialCompare?.(narrative,ticker);}
- }
+ }finally{window.FTProcessing?.finish(processing);}
 }
 
 function el(tag,text,cls){const x=document.createElement(tag);if(text!=null)x.textContent=String(text);if(cls)x.className=cls;return x;}
@@ -338,8 +342,9 @@ function render(){
  if(tab==="verify")renderClaim();
 }
 function downloadCSV(){
- const table=$("#ft-sheet-body table");if(!table)return;
- const rows=[...table.querySelectorAll("tr")].map(tr=>[...tr.querySelectorAll("th,td")].map(c=>'"'+c.textContent.replaceAll('"','""')+'"').join(","));
+ const tables=[...document.querySelectorAll("#ft-sheet-body table")];if(!tables.length)return;
+ const escapeCell=value=>{let v=String(value??"");if(/^[\s]*[=+@-]/.test(v)&&!/^[-+]?\d[\d,.]*%?$/.test(v.trim()))v="'"+v;return '"'+v.replaceAll('"','""')+'"';};
+ const rows=tables.flatMap((tb,i)=>[...(i?[""]:[]),...[...tb.querySelectorAll("tr")].map(tr=>[...tr.querySelectorAll("th,td")].map(c=>escapeCell(c.textContent)).join(","))]);
  const blob=new Blob(["\ufeff"+rows.join("\r\n")],{type:"text/csv;charset=utf-8"});
  const a=document.createElement("a");const url=URL.createObjectURL(blob);a.href=url;a.download=company+"_"+year+"_"+tab+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),300);
 }
