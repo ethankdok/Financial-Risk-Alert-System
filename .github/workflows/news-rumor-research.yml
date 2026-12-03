@@ -1,0 +1,35 @@
+name: FinTrust research — Chinese rumor benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/fintrust-user-first-ui-20261124
+    paths:
+      - scripts/research/train_weibo_rumor_pilot.mjs
+      - .github/workflows/news-rumor-research.yml
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Obtain pinned public research CSV (not saved to GitHub)
+        run: |
+          curl --fail --location --retry 3 --silent --show-error \
+            'https://raw.githubusercontent.com/Ivan12138/weiboRumor-dataset/3b69033cb32488a9eea9fb45956f5c70cfb2712f/weibo_data.csv' \
+            -o "${RUNNER_TEMP}/weibo_data.csv"
+      - name: Independently reproduce fixed holdout metrics
+        run: |
+          node scripts/research/train_weibo_rumor_pilot.mjs "${RUNNER_TEMP}/weibo_data.csv" > "${RUNNER_TEMP}/news_rumor_results.json"
+          cat "${RUNNER_TEMP}/news_rumor_results.json"
+          node -e "const r=require(process.env.RUNNER_TEMP+'/news_rumor_results.json');for(const k of ['precision','recall','f1','average_precision']){if(!Number.isFinite(r.test[k]))throw Error('invalid '+k)};if(r.test.support<100)throw Error('holdout too small')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: news-rumor-research-metrics
+          path: ${{ runner.temp }}/news_rumor_results.json
+          retention-days: 30
