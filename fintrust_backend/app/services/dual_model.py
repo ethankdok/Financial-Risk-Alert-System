@@ -126,8 +126,11 @@ def infer_features(payload,source):
     return {**result,**base,"imputed_features":[k for k,v in features.items() if v is None]}
 
 
-def company_models(code,period,periods=()):
-    kinds=["annual","quarter"] if period.endswith("Q4") else ["quarter"]
+def company_models(code,period,periods=(),report_type=None):
+    # Explicit company jobs execute exactly one classifier. Legacy lookup without a type may enumerate both.
+    if report_type not in (None,"annual","quarter") or (report_type=="annual" and not period.endswith("Q4")):
+        raise ValueError("Invalid report type / period")
+    kinds=[report_type] if report_type else (["annual","quarter"] if period.endswith("Q4") else ["quarter"])
     try:
         core()
         archived=archive()
