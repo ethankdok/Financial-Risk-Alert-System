@@ -91,6 +91,8 @@ print("PASS FastAPI original Cases, Cofacts and dual model artifact readiness")
 with urlopen(sys.argv[1]+"/api/financial/python/v1/company/8927/2025Q4",timeout=30) as response:
     dual=json.load(response)["data"]["risk_models"]
 assert len(dual)==2 and all(m["status"]=="ok" and m["prediction"] in ("Y","N") for m in dual),dual
+assert {m["explanation"]["method"] for m in dual}=={"decision_tree_path","svm_grade_sensitivity"},dual
+assert all(len(m["explanation"]["effective_grades"])==m["feature_count"] for m in dual),dual
 print("PASS annual and quarterly actual saved Python pipelines")
 job = job_api("", {"ticker":"2330"})
 try:
