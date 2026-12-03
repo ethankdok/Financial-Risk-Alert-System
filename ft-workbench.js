@@ -47,6 +47,15 @@ async function scoreLiveNews(){
   if(matched.length)items.push(table(["規則特徵","權重","命中詞彙","解釋"],matched.map(x=>[x.name||"未命名",String(x.weight??"—"),(Array.isArray(x.matched_keywords)?x.matched_keywords:[]).join("、")||"—",x.explain||x.definition||"—"])));
   else items.push(note(max>0?"未命中既有話術特徵；不代表新聞內容可靠。":"目前沒有啟用可計分的規則，無法提供分數。"));
   host.replaceChildren(...items);
+  const mlHost=$("wb-news-ml-result");
+  if(mlHost){
+   try{
+    const mlResponse=await fetch("/api/news/intelligence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:phrase})});
+    const ml=await mlResponse.json();
+    if(!mlResponse.ok||ml.success!==true)throw Error(ml.error||"HTTP "+mlResponse.status);
+    mlHost.replaceChildren();window.FTNewsML?.render(mlHost,ml);
+   }catch(error){mlHost.replaceChildren(note("新聞文字分類："+(error.message||"暫時無法取得分析結果")));}
+  }
  }catch(error){host.replaceChildren(note("正式站規則評分失敗："+(error.message||"未知錯誤")));}
  finally{btn.disabled=false;}
 }
