@@ -216,6 +216,11 @@ def make_queue(articles: Path, links: Path, replies: Path, output: Path, *,
         if not changed:
             break
     write_csv(output, CANDIDATE_FIELDS, picks)
+    # Language-label reviewers get a blind text-only packet; source hints and prior
+    # fact-check votes are withheld until the separate evidence-adjudication stage.
+    blind = output.with_name(output.stem + "_blind.csv")
+    write_csv(blind, ["sample_id", "document_id", "original_text", "article_created_at"],
+              picks)
     manifest = {
         "schema": SCHEMA, "generated_at": datetime.now(timezone.utc).isoformat(),
         "input_sha256": {p.name: file_hash(p) for p in (articles, links, replies)},
@@ -223,6 +228,7 @@ def make_queue(articles: Path, links: Path, replies: Path, output: Path, *,
                       "pool_multiplier": pool_multiplier, "method": "stable_hash_pool_then_bucket_round_robin",
                       "deduplication": "normalized_whitespace_content_sha256"},
         "output_count": len(picks), "output_sha256": file_hash(output),
+        "blind_review_queue": blind.name, "blind_review_sha256": file_hash(blind),
         "review_buckets": dict(Counter(row["suggested_review_bucket"] for row in picks)),
         "source": "https://huggingface.co/datasets/Cofacts/line-msg-fact-check-tw",
         "license": "CC BY-SA 4.0 / Cofacts Data User Agreement",
@@ -235,6 +241,30 @@ def make_queue(articles: Path, links: Path, replies: Path, output: Path, *,
 
 def _v(value: str) -> str:
     return (value or "").strip().lower()
+
+def reviewer_agreement(votes: Mapping[str, dict]) -> dict:
+    """Two-annotator observed agreement and Cohen's kappa by language label."""
+    pairs = [list(by_reviewer.values()) for by_reviewer in votes.values() if len(by_reviewer) == 2]
+    stats = {}
+    for column in ("investment_inducement", "unverified_claim_cues"):
+        pairs_values = [(_v(rows[0][column]), _v(rows[1][column])) for rows in pairs]
+        n = len(pairs_values)
+        if n == 0:
+            stats[column] = {"pair_count": 0, "agreement": None, "cohens_kappa": None}
+            continue
+        observed = sum(a == b for a,b in pairs_values)/n
+        p1 = sum(a=="1" for a,_ in pairs_values)/n
+        p2 = sum(b=="1" for _,b in pairs_values)/n
+        expected = p1*p2 + (1-p1)*(1-p2)
+        kappa = (observed-expected)/(1-expected) if expected < 1 else None
+        stats[column] = {
+            "pair_count": n,
+            "agreement": round(observed,4),
+            "cohens_kappa": round(kappa,4) if kappa is not None else None,
+            "positive_rate_annotator_1": round(p1,4),
+            "positive_rate_annotator_2": round(p2,4),
+        }
+    return stats
 
 def reconcile(queue_path: Path, reviews_path: Path, output_path: Path, unresolved_path: Path) -> dict:
     """Two independent human reviewers must agree before promotion to training Y.
@@ -289,12 +319,14 @@ def reconcile(queue_path: Path, reviews_path: Path, output_path: Path, unresolve
             "content_sha256": record["content_sha256"],
             "annotation_version": SCHEMA,
         })
+    stats = reviewer_agreement(votes)
     write_csv(output_path, TRAIN_FIELDS, accepted)
     write_csv(unresolved_path, ["sample_id","reason","reviewer_count"], unresolved)
     return {"schema": SCHEMA, "candidates": len(originals), "reviewed_with_consensus": len(accepted),
             "unresolved": len(unresolved), "train_sha256": file_hash(output_path),
             "unresolved_sha256": file_hash(unresolved_path),
             "quality_gate": "two distinct annotators, exact binary agreement, separate factcheck verdict",
+            "inter_annotator_reliability": stats,
             "metrics_note": "Do not compute model metrics before group-disjoint holdout evaluation."}
 
 def main() -> None:
