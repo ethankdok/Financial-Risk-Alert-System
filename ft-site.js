@@ -342,6 +342,9 @@
       }
       add("text",api("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
     }
+    if(mode==="integrated"&&!validTicker&&String(claim||"").trim().length>=2){
+      add("text",api("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
+    }
     if(String(claim||"").trim().length>=2&&String(claim||"").length<=20000){
       add("news_ml",api("/api/news/intelligence",{method:"POST",body:JSON.stringify({text:claim})}));
     }
