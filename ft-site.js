@@ -306,7 +306,8 @@
   async function runWorkflow(mode,ticker,claim,target,button){
     clear(target);target.hidden=false;button.disabled=true;
     status(L("正在讀取已串接的官方資料…","Retrieving connected official data…"));
-    var jobs=[];
+    var jobs=[],controller=new AbortController(),signal=controller.signal;
+    var request=(url,options)=>api(url,Object.assign({},options||{},{signal}));
     function add(name,promise){jobs.push({name:name,promise:promise});}
     var validTicker=/^\d{4,6}$/.test(String(ticker||""));
     if(mode==="integrated"||mode==="claim"){
@@ -323,15 +324,15 @@
         status(L("請輸入至少兩個字的新聞或財務主張。","Enter a news or financial claim (at least 2 characters)."),true);
         button.disabled=false;return;
       }
-      if(validTicker&&window.FTLiveFinancial)add("financial",window.FTLiveFinancial.load(ticker));
+      if(validTicker&&window.FTLiveFinancial)add("financial",window.FTLiveFinancial.load(ticker,{signal}));
       // Legacy integrations remain optional until the Cloud Run service exposes them.
       if(mode==="integrated"&&validTicker){
-        add("assessment",api("/api/integrity/assessments/preview",{method:"POST",body:JSON.stringify({
+        add("assessment",request("/api/integrity/assessments/preview",{method:"POST",body:JSON.stringify({
           ticker:ticker,review_mode:"CURRENT_REVIEW",sections:["financial_checks","literature","jsd","claims"]
         })}));
       }
       if(validTicker&&(mode==="claim"||isVerifiableClaim(claim))){
-        add("claim",api("/api/financial/claims/verify",{method:"POST",body:JSON.stringify({
+        add("claim",request("/api/financial/claims/verify",{method:"POST",body:JSON.stringify({
           company_code:ticker,claim:claim
         })}));
       }
@@ -340,18 +341,19 @@
         status(L("請輸入要篩檢的文字內容。","Enter text to screen."),true);
         button.disabled=false;return;
       }
-      add("text",api("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
+      add("text",request("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
     }
     if(mode==="integrated"&&!validTicker&&String(claim||"").trim().length>=2){
-      add("text",api("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
+      add("text",request("/api/analyze",{method:"POST",body:JSON.stringify({text:claim})}));
     }
     if(String(claim||"").trim().length>=2&&String(claim||"").length<=20000){
-      add("news_ml",api("/api/news/intelligence",{method:"POST",body:JSON.stringify({text:claim})}));
+      add("news_ml",request("/api/news/intelligence",{method:"POST",body:JSON.stringify({text:claim})}));
     }
     if(!jobs.length){status(L("此查核模式尚未接上資料來源。","No live data source is connected for this mode."),true);button.disabled=false;return;}
-    var processing=window.FTProcessing?.begin(L("正在整合新聞文字與官方資料…","Combining text analysis and official records…"));
+    var processing=window.FTProcessing?.begin(L("正在整合新聞文字與官方資料…","Combining text analysis and official records…"),{controller});
     try{
       var results=await Promise.allSettled(jobs.map(function(j){return j.promise;}));
+      if(signal.aborted){status(L("已取消本次新聞查證。","News verification cancelled."));return;}
       window.FTProcessing?.update(L("正在整理查核結果與來源…","Preparing results and sources…"),processing);
       var success=0,errors=[],missing=[];
       var claimIndex=jobs.findIndex(function(j){return j.name==="claim";});
@@ -501,16 +503,18 @@
       if(!/^\d{4,6}$/.test(code)){status(L("請輸入 4–6 碼公司代號。","Enter a 4–6 digit ticker."),true);return;}
       clear(result);result.hidden=false;button.disabled=true;
       status(L("正在取得正式後端的財務資料…","Retrieving financial data from the existing backend…"));
-      var processing=window.FTProcessing?.begin(L("正在取得公司財務與官方公告…","Loading company financials and disclosures…"));
+      var controller=new AbortController(),signal=controller.signal;
+      var processing=window.FTProcessing?.begin(L("正在取得公司財務與官方公告…","Loading company financials and disclosures…"),{controller});
       try{
         var real=null,old=null;
         var tasks=[
-          window.FTLiveFinancial?window.FTLiveFinancial.load(code):Promise.reject(new Error("No financial adapter")),
-          api("/api/integrity/assessments/preview",{method:"POST",body:JSON.stringify({
+          window.FTLiveFinancial?window.FTLiveFinancial.load(code,{signal}):Promise.reject(new Error("No financial adapter")),
+          api("/api/integrity/assessments/preview",{method:"POST",signal,body:JSON.stringify({
             ticker:code,review_mode:"CURRENT_REVIEW",sections:["financial_checks","literature","jsd","claims"]
           })})
         ];
         var done=await Promise.allSettled(tasks);
+        if(signal.aborted){status(L("已取消本次企業查核。","Company assessment cancelled."));return;}
         window.FTProcessing?.update(L("正在建立企業風險分析…","Building company risk analysis…"),processing);
         if(done[0].status==="fulfilled"){
           real=done[0].value;
@@ -537,7 +541,7 @@
       result.scrollIntoView({behavior:"smooth",block:"start"});
     });
     $("#ft-audit-form").addEventListener("submit",function(e){e.preventDefault();run();});
-    if(p.ticker && !location.hostname.endsWith(".vercel.app"))run();
+    // The primary financial report already queries on page load; advanced checks run only when requested.
   }
   document.addEventListener("DOMContentLoaded",function(){topNavigation();if(page==="home")startHome();if(page==="integrated")startIntegrated();if(page==="audit")startAudit();});
 })();
