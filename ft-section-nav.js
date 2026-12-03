@@ -23,7 +23,7 @@ document.addEventListener("DOMContentLoaded",()=>{
  function update(){
   scheduled=0;main.style.setProperty("--ft-header-offset",(headerHeight()+8)+"px");main.style.setProperty("--ft-section-offset",offset()+"px");
   if(refreshNeeded){refreshNeeded=false;refresh();}
-  const line=offset()+18;
+  const line=offset()+48;
   let selected=items[0];
   for(const item of items){if(item.target.getBoundingClientRect().top<=line)selected=item;else break;}
   if(window.scrollY>0&&window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4)selected=items.at(-1)||selected;
