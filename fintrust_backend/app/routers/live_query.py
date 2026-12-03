@@ -1,0 +1,300 @@
+"""Request-driven, cancellable live analysis jobs.
+
+Production uses Firestore transactions; no in-memory cross-instance state.
+Each advance request owns a bounded subprocess. Cancel marks the job atomically;
+the owning request observes it and kills its process group. No background thread
+or Cloud Run CPU-after-response assumption.
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import os
+import re
+import secrets
+import signal
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/api/v1/financial/live-query", tags=["live-company-query"])
+COLLECTION = "fintrust_live_query_jobs_v1"
+TERMINAL = {"complete", "cancelled", "failed"}
+TTL_SECONDS = 900
+STEP_TIMEOUT = 48
+LEASE_SECONDS = 75
+MAX_ACTIVE = 4
+MAX_STARTS = 12
+_guard = threading.RLock()
+_local = {}
+_local_gate = {"active": {}, "starts": []}
+
+
+class JobInput(BaseModel):
+    ticker: str = Field(pattern=r"^\d{4,6}$")
+    years: int = Field(default=3, ge=2, le=3)
+
+
+def now():
+    return time.time()
+
+
+def new_job(data):
+    end = datetime.now(timezone.utc).year - 1
+    return {"id": secrets.token_hex(24), "ticker": data.ticker,
+            "years": list(range(end, end - data.years, -1)),
+            "state": "ready", "stage": "company", "index": 0, "periods": [],
+            "created_at": now(), "expires_at": datetime.now(timezone.utc) + timedelta(seconds=TTL_SECONDS),
+            "expires_epoch": now() + TTL_SECONDS, "lease_until": 0, "cancel_requested": False}
+
+
+def expired(job):
+    return job["expires_epoch"] <= now()
+
+
+def public(job):
+    return {k: v for k, v in job.items() if k not in {"lease", "lease_until", "expires_at", "expires_epoch"}}
+
+
+def valid_id(job_id):
+    if not re.fullmatch(r"[0-9a-f]{48}", job_id):
+        raise HTTPException(404, "查無此任務")
+
+
+def gate_update(gate, job_id, expiry):
+    current = now()
+    active = {k: v for k, v in gate.get("active", {}).items() if v > current}
+    starts = [x for x in gate.get("starts", []) if x > current - 300]
+    if len(active) >= MAX_ACTIVE or len(starts) >= MAX_STARTS:
+        raise HTTPException(429, "目前即時查詢忙碌，請稍後再試")
+    active[job_id] = expiry
+    return {"active": active, "starts": starts + [current]}
+
+
+def local_allowed():
+    # Never silently fall back to process-local state in production.
+    if os.getenv("APP_ENV", "").lower() == "production":
+        raise HTTPException(503, "即時任務需 Firestore")
+    return True
+
+
+def firestore_enabled():
+    return os.getenv("DATASTORE_BACKEND", "sqlite").lower() == "firestore"
+
+
+def fs():
+    from google.cloud import firestore
+    return firestore.Client(project=os.getenv("GOOGLE_CLOUD_PROJECT") or None)
+
+
+def start(data):
+    job = new_job(data)
+    if firestore_enabled():
+        from google.cloud import firestore
+        client = fs()
+        ref = client.collection(COLLECTION).document(job["id"])
+        gate_ref = client.collection(COLLECTION).document("_gate")
+        @firestore.transactional
+        def create(tx):
+            gate = gate_ref.get(transaction=tx).to_dict() or {}
+            tx.set(gate_ref, gate_update(gate, job["id"], job["expires_epoch"]))
+            tx.create(ref, job)
+        create(client.transaction())
+    else:
+        local_allowed()
+        with _guard:
+            for key in list(_local):
+                if expired(_local[key]):
+                    del _local[key]
+            _local_gate.update(gate_update(_local_gate, job["id"], job["expires_epoch"]))
+            _local[job["id"]] = copy.deepcopy(job)
+    return job
+
+
+def get(job_id):
+    valid_id(job_id)
+    if firestore_enabled():
+        job = fs().collection(COLLECTION).document(job_id).get().to_dict()
+    else:
+        local_allowed()
+        with _guard:
+            job = copy.deepcopy(_local.get(job_id))
+    if not job or expired(job):
+        raise HTTPException(404, "查無此任務或已過期")
+    return job
+
+
+def mutate(job_id, change):
+    """Atomically change job and free active slot when terminal."""
+    valid_id(job_id)
+    if firestore_enabled():
+        from google.cloud import firestore
+        client = fs()
+        ref = client.collection(COLLECTION).document(job_id)
+        gate_ref = client.collection(COLLECTION).document("_gate")
+        @firestore.transactional
+        def transaction(tx):
+            job = ref.get(transaction=tx).to_dict()
+            if not job or expired(job):
+                raise HTTPException(404, "查無此任務或已過期")
+            result = change(job)
+            gate = gate_ref.get(transaction=tx).to_dict() or {} if result["state"] in TERMINAL else None
+            tx.set(ref, result)
+            if gate is not None:
+                active = dict(gate.get("active", {}))
+                active.pop(job_id, None)
+                tx.set(gate_ref, {"active": active, "starts": gate.get("starts", [])})
+            return result
+        return transaction(client.transaction())
+    local_allowed()
+    with _guard:
+        job = copy.deepcopy(_local.get(job_id))
+        if not job or expired(job):
+            raise HTTPException(404, "查無此任務或已過期")
+        result = change(job)
+        _local[job_id] = copy.deepcopy(result)
+        if result["state"] in TERMINAL:
+            _local_gate["active"].pop(job_id, None)
+        return result
+
+
+def claim(job):
+    if job["state"] in TERMINAL or job["cancel_requested"]:
+        return job
+    if job["state"] == "running" and job["lease_until"] > now():
+        raise HTTPException(409, "此任務已有執行中的階段")
+    job.update(state="running", lease=secrets.token_hex(16), lease_until=now() + LEASE_SECONDS)
+    return job
+
+
+def worker_data(job):
+    stage = job["stage"]
+    if stage == "company":
+        return {"ticker": job["ticker"]}
+    if stage == "download":
+        return {"company": job["company"], "year": job["years"][job["index"]]}
+    if stage == "calculate":
+        return {"periods": job["periods"]}
+    if stage == "news":
+        return {"company": job["company"]}
+    if stage == "screen":
+        return {"articles": job["news"]["articles"]}
+    raise ValueError("Unknown stage")
+
+
+def accept(job, lease, output):
+    # A late worker cannot overwrite cancellation or a new owner's lease.
+    if job["state"] != "running" or job.get("lease") != lease or job["cancel_requested"]:
+        return job
+    stage = job["stage"]
+    if not output.get("ok"):
+        if stage == "download":
+            year = job["years"][job["index"]]
+            output = {"ok": True, "data": {"ticker": job["ticker"], "company_name": job["company"]["name"],
+                "subindustry": "一般財務分析", "fiscal_year": year, "roc_year": year - 1911,
+                "period": f"{year}FY", "status": "error", "source_url": "https://mops.twse.com.tw/",
+                "warnings": ["下載或解析逾時／失敗"]}}
+        elif stage == "news":
+            output = {"ok": True, "data": {"status": "source_unavailable", "articles": [], "source": "中央通訊社"}}
+        elif stage == "screen":
+            job["news"]["articles"] = [{**a, "model_result": {"status": "unavailable"}} for a in job["news"]["articles"]]
+            job.update(state="complete", stage="complete", lease_until=0)
+            return job
+        else:
+            job.update(state="failed", error=output.get("error", "階段未完成"), lease_until=0)
+            return job
+    value = output["data"]
+    job.update(state="ready", lease_until=0)
+    if stage == "company":
+        job.update(company=value, stage="download")
+    elif stage == "download":
+        job["periods"].append(value)
+        job["index"] += 1
+        if job["index"] >= len(job["years"]):
+            job["stage"] = "calculate"
+    elif stage == "calculate":
+        job.update(financial=value, stage="news")
+    elif stage == "news":
+        job.update(news=value, stage="screen")
+    elif stage == "screen":
+        job["news"]["articles"] = value
+        job.update(state="complete", stage="complete")
+    return job
+
+
+def cancel_change(job):
+    if job["state"] not in TERMINAL:
+        job.update(cancel_requested=True, state="cancelled", stage="cancelled", lease_until=0)
+    return job
+
+
+async def kill_group(process):
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    await process.wait()
+
+
+async def execute(job, request):
+    with tempfile.TemporaryDirectory(prefix="fintrust-live-") as tmp:
+        source = Path(tmp) / "input.json"
+        target = Path(tmp) / "output.json"
+        source.write_text(json.dumps({"stage": job["stage"], "data": worker_data(job)}, ensure_ascii=False), encoding="utf-8")
+        proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "app.services.live_query_worker",
+            str(source), str(target), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True)
+        deadline = time.monotonic() + STEP_TIMEOUT
+        try:
+            while proc.returncode is None:
+                await asyncio.sleep(0.8)
+                current = await asyncio.to_thread(get, job["id"])
+                if current["state"] == "cancelled" or current.get("lease") != job["lease"]:
+                    return None
+                if await request.is_disconnected():
+                    await asyncio.to_thread(mutate, job["id"], cancel_change)
+                    return None
+                if time.monotonic() >= deadline:
+                    return {"ok": False, "error": "資料來源逾時"}
+            if proc.returncode != 0 or not target.is_file() or target.stat().st_size > 500_000:
+                return {"ok": False, "error": "資料處理失敗"}
+            return json.loads(target.read_text(encoding="utf-8"))
+        finally:
+            await kill_group(proc)
+
+
+@router.post("/jobs")
+async def create_job(data: JobInput):
+    return public(await asyncio.to_thread(start, data))
+
+
+@router.get("/jobs/{job_id}")
+async def status(job_id: str):
+    return public(await asyncio.to_thread(get, job_id))
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel(job_id: str):
+    return public(await asyncio.to_thread(mutate, job_id, cancel_change))
+
+
+@router.post("/jobs/{job_id}/advance")
+async def advance(job_id: str, request: Request):
+    job = await asyncio.to_thread(mutate, job_id, claim)
+    if job["state"] != "running":
+        return public(job)
+    try:
+        result = await execute(job, request)
+    except (OSError, ValueError, HTTPException):
+        result = {"ok": False, "error": "資料處理失敗"}
+    if result is None:
+        return public(await asyncio.to_thread(get, job_id))
+    return public(await asyncio.to_thread(mutate, job_id, lambda j: accept(j, job["lease"], result)))
