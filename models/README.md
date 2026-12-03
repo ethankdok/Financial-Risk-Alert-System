@@ -1,0 +1,1 @@
+Private model artifacts are injected into the Cloud Build context by the authenticated release operator. Do not commit model weights, training messages, or data archives. Cofacts model attribution: CC BY-SA 4.0; https://huggingface.co/datasets/Cofacts/line-msg-fact-check-tw
