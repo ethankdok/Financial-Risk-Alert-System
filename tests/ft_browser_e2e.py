@@ -133,6 +133,8 @@ with sync_playwright() as pw:
     assert seen_live[-1]=={"ticker":"1806","period":"2025Q3"}, seen_live
     expect(page.locator("#ft-live-query-report")).to_contain_text("資料不足")
     expect(page.locator("#ft-live-query-report")).to_contain_text("-2.5")
+    expect(page.locator("#ft-dual-model-risk")).to_contain_text("無法分類")
+    assert page.locator("#ft-dual-model-risk").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#ft-current-financial-screening").evaluate("(el)=>el.getBoundingClientRect().top")
     expect(page.locator("#ft-processing-dialog")).to_be_hidden(timeout=35000)
     assert page.locator("#ft-live-query-report").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#ft-archived-financial").evaluate("(el)=>el.getBoundingClientRect().top")
     expect(page.locator("[data-ft-api-health]")).to_have_count(0)
@@ -329,7 +331,8 @@ with sync_playwright() as pw:
     # Check actual sidebar, scroll position, disclosure opening and mobile layout.
     expect(page.locator("#ft-historical-risk .ft-risk-needle")).to_be_visible()
     assert page.locator("#ft-historical-risk .ft-risk-needle").evaluate("(el)=>getComputedStyle(el).animationName")=="ft-risk-sweep"
-    expect(page.locator("#ft-section-links a")).to_have_count(7)
+    expect(page.locator('#ft-section-links a[href="#ft-dual-model-risk"]')).to_be_visible()
+    expect(page.locator('#ft-section-links a[href="#ft-historical-risk"]')).to_be_visible()
     assert page.locator(".ft-section-sidebar").evaluate("(el)=>getComputedStyle(el).position")=="sticky"
     assert page.locator("#ft-historical-risk").evaluate("(el)=>el.getBoundingClientRect().top") < page.locator("#ft-archived-financial").evaluate("(el)=>el.getBoundingClientRect().top")
     assert page.locator("#ft-external-evidence").evaluate("(el)=>el===document.querySelector('#ft-section-content').lastElementChild")
