@@ -126,7 +126,11 @@ def quarter_stage(data):
             return {**row, "sha": digest, "status": "extraction_error"}
     if not values or not currency:
         return {**row, "sha": digest, "status": "missing_fields"}
-    return {**row, "status": "available", "sha": digest, "version": "unverified",
+    text_features={}
+    if data.get("include_model_text"):
+        from app.services.dual_model import extract_text
+        text_features=extract_text(raw,filename,code,period)
+    return {**row, "_model_text":text_features, "status": "available", "sha": digest, "version": "unverified",
             "currency": currency, "values": {k: float(v) for k,v in values.items() if F.finite(v)},
             "provenance": [{**p, "value": float(p["value"])} for p in provenance if F.finite(p["value"])]}
 
@@ -354,6 +358,9 @@ async def run(stage, data):
         return await asyncio.to_thread(quarter_stage, data)
     if stage == "calculate":
         return calculate_stage(data)
+    if stage == "model":
+        from app.services.dual_model import company_models
+        return company_models(data["company"]["ticker"],data["period"],data["periods"])
     if stage == "news":
         return await news_stage(data)
     if stage == "screen":
