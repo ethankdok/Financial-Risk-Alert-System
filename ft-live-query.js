@@ -7,7 +7,7 @@ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.te
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const states={
  company:()=>t("正在核對上市櫃公司資料…","Verifying official company directory…"),
- download:j=>t("正在下載與解析 "+j.years[j.index]+" 年度合併 XBRL（"+(j.index+1)+"/"+j.years.length+"）…","Downloading and parsing FY "+j.years[j.index]+" XBRL ("+(j.index+1)+"/"+j.years.length+")…"),
+ download:j=>t("正在下載與解析 "+j.required_periods[j.index]+" 合併 XBRL（"+(j.index+1)+"/"+j.required_periods.length+"）…","Downloading and parsing "+j.required_periods[j.index]+" XBRL ("+(j.index+1)+"/"+j.required_periods.length+")…"),
  calculate:()=>t("正在計算八大財務面向與歷年指標…","Calculating financial indicators…"),
  news:()=>t("正在擷取外部財經新聞…","Retrieving financial news…"),
  screen:()=>t("正在執行 Cofacts 新聞辨識模型…","Evaluating news with Cofacts…"),
@@ -34,7 +34,7 @@ async function cancelJob(id){
   return j.state==="cancelled";
  }catch(_){return false;}
 }
-async function run(ticker,{signal,onProgress=()=>{}}={}){
+async function run(ticker,{period,signal,onProgress=()=>{}}={}){
  let id=null,finished=false,cancelPromise=null;
  const cancel=()=>{if(id&&!cancelPromise&&!finished)cancelPromise=cancelJob(id);};
  const cancelled=async()=>{
@@ -47,9 +47,9 @@ async function run(ticker,{signal,onProgress=()=>{}}={}){
   if(signal?.aborted)throw new DOMException("Cancelled before start","AbortError");
   onProgress(states.company());
   // Do not abort job creation: capture the server ID even if the user cancels during startup.
-  let j=await api("","POST",{ticker:String(ticker),years:3});id=j.id;
+  let j=await api("","POST",{ticker:String(ticker),period:period||null});id=j.id;
   if(signal?.aborted)return await cancelled();
-  for(let i=0;i<10&&j.state!=="complete";i++){
+  for(let i=0;i<16&&j.state!=="complete";i++){
    if(signal?.aborted)return await cancelled();
    if(j.state==="failed")throw Error(j.error||t("即時分析未完成","Live analysis failed"));
    if(j.state==="cancelled"||j.state==="cancelling")return await cancelled();
@@ -79,24 +79,39 @@ function render(target,j){
  target.replaceChildren();
  const root=el("section",null,"ft-panel"),company=j.company||{},financial=j.financial||{},news=j.news||{};
  root.appendChild(el("h2",t("即時財報與新聞分析","On-demand financial and news analysis")+"｜"+(company.name||j.ticker)));
- const years=[...(j.years||[])].sort((a,b)=>a-b),periods=Array.isArray(j.periods)?j.periods:[];
- root.appendChild(el("p",t("年度合併財報（Q4）｜成功取得 ","Annual consolidated statements (Q4) | Available ")+(financial.available_years||0)+" / "+years.length,"ft-sheet-meta"));
- root.appendChild(table([t("申報期間","Period"),t("取得狀態","Status"),t("來源","Source")],years.map(y=>{
-  const p=periods.find(x=>x.fiscal_year===y);
-  return [y+" FY",p?.status==="available"?t("取得成功","Available"):p?.status==="missing"?t("欄位不足","Missing fields"):t("取得或解析失敗","Failed"),p?.source_url||"—"];
- })));
- const sources=el("div",null,"ft-snapshot-actions");
- for(const p of periods){if(p.source_url)sources.appendChild(sourceLink(p.source_url,String(p.fiscal_year)+" MOPS"));}
- root.appendChild(sources);
+ const periods=Array.isArray(j.periods)?j.periods:[],required=j.required_periods||[];
+ const statusLabels={available:t("取得成功","Available"),missing:t("查無財報","Not found"),blocked:t("來源拒絕請求","Source refused"),network:t("連線失敗","Network error"),not_attempted:t("未繼續下載","Not attempted"),identity_rejected:t("身分／期間驗證未通過","Identity rejected"),extraction_error:t("解析失敗","Parse error"),missing_fields:t("欄位不足","Missing fields"),timeout_or_error:t("逾時／失敗","Timeout/error")};
+ root.appendChild(el("p",j.period+"｜"+(financial.period_basis||"")+"｜"+t("成功取得 ","Available ")+(financial.available_periods||0)+"/"+required.length,"ft-sheet-meta"));
+ const choose=el("form",null,"ft-snapshot-actions");const input=el("select");input.setAttribute("aria-label",t("即時財報期間","Live report period"));
+ for(let n=Number(j.period.slice(0,4))*4+Number(j.period.slice(-1))-1;n>=2019*4;n--){
+  const p=Math.floor(n/4)+"Q"+(n%4+1),o=el("option",p);o.value=p;input.appendChild(o);
+ }
+ const latest=el("option",t("最新已申報季度","Latest reported quarter"));latest.value="";input.prepend(latest);input.value=j.period;
+ const rerun=el("button",t("查詢指定季度","Query selected quarter"),"ft-btn");rerun.type="submit";
+ choose.addEventListener("submit",e=>{e.preventDefault();target.dispatchEvent(new CustomEvent("ft-live-period",{detail:{period:input.value},bubbles:true}));});
+ choose.append(input,rerun);root.appendChild(choose);
+ const scoreRow=el("div",null,"ft-result-cards");
+ for(const [name,model,field,cut] of [["Beneish M-Score",financial.beneish||{},"M_Score",-1.78],["Dechow F-Score",financial.dechow||{},"F_Score",1]]){
+  const card=el("section",null,"ft-mini-card");card.append(el("h3",name),el("strong",fmt(model[field])),el("p",model[field]==null?t("所需指標不完整","Required indicators incomplete"):Number(model[field])>cut?t("高於篩檢門檻","Above screening cutoff"):t("未高於篩檢門檻","Not above screening cutoff"),"ft-sheet-meta"));
+  const details=el("details",null,"ft-method-details");details.appendChild(el("summary",t("查看各指標","View components")));
+  details.appendChild(table([t("指標","Metric"),t("數值","Value")],Object.entries(model).map(([k,v])=>[k,fmt(v)])));card.appendChild(details);scoreRow.appendChild(card);
+ }
+ root.appendChild(scoreRow);
  root.appendChild(el("h3",t("八大財務面向","Eight financial dimensions")));
  const features=Array.isArray(financial.eight_features)?financial.eight_features:[];
- root.appendChild(table([t("面向／指標","Dimension / metric"),...years.map(String),t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,...years.map(y=>fmt(f.period_values?.[y+"FY"])),f.unit])));
- const info=el("details",null,"ft-method-details");info.appendChild(el("summary",t("指標計算公式","Financial indicator formulas")));for(const f of features)info.appendChild(el("p",f.label+"："+f.formula,"ft-sheet-meta"));root.appendChild(info);
+ root.appendChild(table([t("面向／指標","Dimension / metric"),j.period,t("單位","Unit")],features.map(f=>[f.dimension+"／"+f.label,fmt(f.value),f.unit])));
+ const info=el("details",null,"ft-method-details");info.appendChild(el("summary",t("指標計算公式與財報來源","Financial formulas and filing sources")));for(const f of features)info.appendChild(el("p",f.label+"："+f.formula,"ft-sheet-meta"));
+ info.appendChild(table([t("申報期間","Period"),t("取得狀態","Status"),"SHA-256"],required.map(per=>{const p=periods.find(x=>x.period===per);return [per,statusLabels[p?.status]||"—",p?.sha||"—"];})));
+ const sources=el("div",null,"ft-snapshot-actions");for(const p of periods){if(p.source_url)sources.appendChild(sourceLink(p.source_url,p.period+" MOPS"));}info.appendChild(sources);
+ if(financial.absent_line_assumption)info.appendChild(el("p",t("沿用原始 Cases 設定：部分未列示科目採零值假設，科目來源及假設記錄見原始欄位依據。","Original Cases policy: certain absent statement lines are assumed zero and identified in provenance."),"ft-sheet-meta"));
+ const provenance=el("details",null,"ft-method-details");provenance.appendChild(el("summary",t("原始財務科目與欄位來源","Raw financial facts and provenance")));
+ for(const p of periods.filter(x=>x.status==="available")){provenance.appendChild(el("h4",p.period));provenance.appendChild(table(["Field","Value","Tag","Method"],(p.provenance||[]).map(r=>[r.field,fmt(r.value),r.tag,r.method])));}
+ info.appendChild(provenance);root.appendChild(info);
  const csv=el("button",t("下載即時財務指標 CSV","Download live metrics CSV"),"ft-btn");
  csv.type="button";csv.addEventListener("click",()=>{
   const escape=x=>{let v=String(x??"");if(/^[\s]*[=+@-]/.test(v)&&!/^[-+]?\d[\d,.]*%?$/.test(v.trim()))v="'"+v;return '"'+v.replaceAll('"','""')+'"';};
-  const rows=[["面向","指標",...years,"單位","公式"],...features.map(f=>[f.dimension,f.label,...years.map(y=>f.period_values?.[y+"FY"]??""),f.unit,f.formula])];
-  const u=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(escape).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=el("a");a.href=u;a.download=j.ticker+"_live_financial.csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+  const rows=[["公司",j.ticker,"期間",j.period,"基礎",financial.basis],["面向","指標","數值","單位","公式"],...features.map(f=>[f.dimension,f.label,f.value??"",f.unit,f.formula]),[],["Beneish","數值"],...Object.entries(financial.beneish||{}),[],["Dechow","數值"],...Object.entries(financial.dechow||{}),[],["財報期間","SHA256","狀態","來源"],...periods.map(p=>[p.period,p.sha,p.status,p.source_url])];
+  const u=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(escape).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=el("a");a.href=u;a.download=j.ticker+"_"+j.period+"_live_financial.csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
  });root.appendChild(csv);
  const ns=el("section",null,"ft-live-section");ns.appendChild(el("h3",t("外部財經新聞辨識","Financial news screening")));
  ns.appendChild(el("p",t("新聞來源：中央通訊社｜RSS 標題與前言","Source: Central News Agency | RSS headline and lead"),"ft-sheet-meta"));
