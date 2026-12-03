@@ -18,9 +18,9 @@ function render(target,payload){
  const screening=result.cofacts_screening||{};
  if(screening.status==="screened"){
   const card=el("section",null,"ft-mini-card");
-  card.append(el("h3","台灣不實訊息風險（Cofacts SVM）"),
-   el("strong",screening.label==="rumor_like"?"需優先查證":"未觸發文字風險"),
-   el("p","文字分類訊號，真偽仍以官方證據核對"));
+  card.append(el("h3","模型辨識結果"),
+   el("strong",screening.label==="rumor_like"?"疑似不實新聞":"疑似真實新聞"),
+   el("p","Cofacts｜TF-IDF + Linear SVM"));
   grid.appendChild(card);
  }else if(screening.status==="insufficient_text"){
   const card=el("section",null,"ft-mini-card");
@@ -30,10 +30,28 @@ function render(target,payload){
  direction.append(el("h3","投資方向"),el("strong",summary.investment_direction||"—"),
   el("p",summary.financial_claim_candidate?"含可核對的財務敘述":"新聞文字分析"));
  grid.appendChild(direction);root.appendChild(grid);
+ if(screening.status==="screened"){
+  const evidence=el("section",null,"ft-finding");
+  evidence.appendChild(el("h3","模型判斷依據"));
+  const entries=arr(screening.feature_evidence);
+  const groups=screening.label==="rumor_like"?["rumor_like","non_rumor_like"]:["non_rumor_like","rumor_like"];
+  for(const group of groups){
+   const features=entries.filter(x=>x.direction===group);
+   if(!features.length)continue;
+   evidence.appendChild(el("strong",group==="rumor_like"?"偏向不實訊息的文字特徵":"偏向真實訊息的文字特徵"));
+   for(const f of features){
+    const line=el("p",null,"ft-sheet-meta");
+    line.append(el("strong","「"+f.term+"」"),document.createTextNode(" · 出現 "+f.count+" 次 · 分類貢獻 "+(f.contribution>0?"+":"")+Number(f.contribution).toFixed(5)));
+    evidence.append(line,el("p","文字片段（正規化後）：「"+f.normalized_excerpt+"」","ft-sheet-meta"));
+   }
+  }
+  evidence.appendChild(el("p","依本篇文字的 TF-IDF 特徵權重與 SVM 係數計算；正值偏向不實訊息、負值偏向真實訊息。文字特徵的貢獻不等同事實證據。","ft-sheet-meta"));
+  root.appendChild(evidence);
+ }
  const hitSignals=signals.filter(s=>arr(s.matched_cues).length);
  if(hitSignals.length){
   const details=el("details",null,"ft-method-details");
-  details.appendChild(el("summary","查看命中文字與分析依據"));
+  details.appendChild(el("summary","投資誘導與來源風險：規則命中原因"));
   for(const s of hitSignals){
    details.appendChild(el("h3",label[s.key]||s.name));
    for(const hit of arr(s.matched_cues))details.appendChild(el("p",hit.label+" · "+hit.excerpt,"ft-sheet-meta"));
@@ -42,7 +60,7 @@ function render(target,payload){
  }
  const method=el("details",null,"ft-method-details");
  method.appendChild(el("summary","模型資訊與判讀方式"));
- method.appendChild(el("p","採用 TF-IDF 字元特徵、Logistic Regression 與可追溯風險規則。","ft-sheet-meta"));
+ method.appendChild(el("p","投資導向與來源風險：TF-IDF、Logistic Regression 與可追溯規則。","ft-sheet-meta"));
  if(result.model?.training_source==="illustrative_bootstrap"){
   method.appendChild(el("p","目前採用初期範例語料；可在蒐集人工標註新聞後以獨立測試集評估及重訓。","ft-sheet-meta"));
  }
