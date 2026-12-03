@@ -506,3 +506,19 @@ body.ft-app{
 .ft-app .ft-grade-value{text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.ft-app .ft-dual-feature-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.ft-app .ft-risk-needle,.ft-app .ft-animated-marker{animation:none}}
+
+/* Prediction-first result hierarchy. Do not encode Y/N as a probability gauge. */
+.ft-app .ft-dual-model{margin:8px 0 24px;padding:20px;background:rgba(255,255,255,.84);border:1px solid #d6e4e9;border-radius:14px}
+.ft-app .ft-primary-classification{margin:14px 0}
+.ft-app .ft-primary-classification .ft-model-classification{padding:20px;min-width:0}
+.ft-app .ft-primary-yn{font-size:48px;line-height:1.12;font-weight:750;display:block;margin:8px 0;font-variant-numeric:tabular-nums}
+.ft-app .ft-model-alert{border-color:#dfbdb5;background:#fff7f5}
+.ft-app .ft-model-neutral{border-color:#bedbd2;background:#f5fbf9}
+.ft-app .ft-model-unavailable .ft-primary-yn{color:#70838c}
+.ft-app .ft-classification-verdict{font-weight:700;font-size:16px;line-height:1.5}
+.ft-app .ft-model-evidence,.ft-app .ft-model-grades{margin-top:22px}
+.ft-app .ft-model-evidence .ft-fin-explain-card{margin:10px 0}
+.ft-app .ft-model-grades .ft-grade-row{grid-template-columns:minmax(0,1fr) 54px minmax(48px,auto)}
+.ft-app .ft-model-grades .ft-grade-value{font-size:12px;white-space:nowrap}
+.ft-app .ft-model-evidence .ft-sheet-scroll{max-width:100%}
+@media(max-width:680px){.ft-app .ft-primary-classification{grid-template-columns:1fr}.ft-app .ft-dual-model{padding:13px}}
