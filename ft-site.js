@@ -105,7 +105,7 @@
     }
     return payload.data!==undefined?payload.data:payload;
   }
-  function errorMsg(e){var map={400:"查詢參數不正確",401:"需要登入",403:"目前沒有權限",404:"公司未收錄或資料不存在",409:"此分析模式尚不支援",422:"查詢內容不符合格式",502:"後端 API 無法連線",503:"資料來源目前不可用"};return L((map[e.status]||"分析暫時無法完成"),"Verification unavailable")+"："+(e.message||L("請稍後重試","Please try again later"));}
+  function errorMsg(e){var map={400:"查詢參數不正確",401:"需要登入",403:"目前沒有權限",404:"公司未收錄或資料不存在",409:"此分析模式尚不支援",422:"查詢內容不符合格式",502:"資料暫時無法取得",503:"資料來源目前不可用"};return L((map[e.status]||"分析暫時無法完成"),"Verification unavailable")+"："+(e.message||L("請稍後重試","Please try again later"));}
   function fromUrl(){
     var p=parseQuery(),pending="";
     try{pending=sessionStorage.getItem("ft:pending-query")||"";sessionStorage.removeItem("ft:pending-query");}catch(e){}
@@ -208,7 +208,7 @@
     append(head,[node("strong",company+(r.ticker?"（"+r.ticker+"）":"")),badge(queueNames[queue]||queue,queue==="requires_verification"?"warn":"")]);intro.appendChild(head);
     intro.appendChild(para("此分析使用已歸檔官方資料，屬 CURRENT_REVIEW 篩檢；不表示即時新聞已全部蒐集，也不是財報舞弊判定。"));
     var grid=node("div",null,"ft-result-cards");
-    append(grid,[summaryItem("需關注的篩檢項目",String(high)+" 項","依後端查核清單統計"),summaryItem("來源不足／不可計算",String(asArray(r.missing_data).length)+" 項","資料不足不代表低風險"),summaryItem("已登錄發行人主張",String(claims.length)+" 項","並非自動蒐集的新聞"),summaryItem("文獻模型",String(models.length)+" 組","顯示可計算性與缺漏")]);
+    append(grid,[summaryItem("需關注的篩檢項目",String(high)+" 項","依查核清單統計"),summaryItem("來源不足／不可計算",String(asArray(r.missing_data).length)+" 項","資料不足不代表低風險"),summaryItem("已登錄發行人主張",String(claims.length)+" 項","並非自動蒐集的新聞"),summaryItem("文獻模型",String(models.length)+" 組","顯示可計算性與缺漏")]);
     intro.appendChild(grid);
     if(r.data_latest_ingested_at)intro.appendChild(para("資料最近擷取："+r.data_latest_ingested_at));
     container.appendChild(intro);
@@ -256,7 +256,7 @@
     var p=section("文字風險規則篩檢");p.appendChild(para("此結果來自既有關鍵字／話術特徵規則，不是財報模型或新聞真偽機率。"));
     var g=node("div",null,"ft-result-cards");
     var score=r.score??r.risk_score;
-    append(g,[summaryItem("規則篩檢分數",score==null?"—":String(score)+"/100","規則權重指標，不是統計機率"),summaryItem("文字風險等級",r.max_score===0?"尚無啟用規則":(r.risk_level||"未產生"),"僅限輸入文字的風險話術"),summaryItem("命中特徵權重",String(r.raw_score??"—")+" / "+String(r.max_score??"—"),"後端實際權重與分母")]);p.appendChild(g);
+    append(g,[summaryItem("規則篩檢分數",score==null?"—":String(score)+"/100","規則權重指標，不是統計機率"),summaryItem("文字風險等級",r.max_score===0?"尚無啟用規則":(r.risk_level||"未產生"),"僅限輸入文字的風險話術"),summaryItem("命中特徵權重",String(r.raw_score??"—")+" / "+String(r.max_score??"—"),"命中權重／總權重")]);p.appendChild(g);
     p.appendChild(para("輸入文字："+String(r.text||"")));
     var features=asArray(r.matched_features);if(!features.length)p.appendChild(para("未命中已設定的文字規則，不代表內容可靠。"));
     features.forEach(function(f){var item=node("div",null,"ft-finding");item.appendChild(node("strong",(f.name||"特徵")+" · 權重 "+String(f.weight??"—")));item.appendChild(para(asArray(f.matched_keywords).join("、")+"。"+(f.explain||"")));p.appendChild(item);});
@@ -266,7 +266,7 @@
   }
   function modelOutput(payload,endpoint){
     var details=node("details",null,"ft-model-output");
-    details.appendChild(node("summary","後端模型輸出與執行依據"));
+    details.appendChild(node("summary","模型輸出與判斷依據"));
     details.appendChild(para("API："+endpoint));
     var pre=node("pre",JSON.stringify(payload,null,2),"ft-code");
     pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";details.appendChild(pre);
@@ -278,8 +278,8 @@
   }
   function renderClaim(r,container){
     var p=section("新聞／言論主張查核");
-    var label=r.verdict||r.status||r.conclusion||(r.result&&r.result.status)||"後端已回應";
-    p.appendChild(badge(statusNames[label]||(typeof label==="string"?label:"已取得查核回應")));
+    var label=r.verdict||r.status||r.conclusion||(r.result&&r.result.status)||"未形成判斷";
+    p.appendChild(badge(statusNames[label]||(typeof label==="string"?label:"未形成判斷")));
     var s=r.summary||r.explanation||r.message||r.reason||(r.result&&r.result.summary);
     if(typeof s==="string")p.appendChild(para(s));
     var structured=r.structured_claim||{}, detail=r.verification_detail||{};
@@ -295,7 +295,7 @@
   function renderEvents(r,container){
     var p=section("近期官方重大訊息");
     var events=asArray(r&&r.events||r&&r.items||r&&r.material_events||r&&r.records);
-    if(!events.length){p.appendChild(para("目前沒有從此 API 回應取得可顯示的重大訊息，或資料暫未收錄。"));container.appendChild(p);return;}
+    if(!events.length){p.appendChild(para("目前沒有可顯示的重大訊息紀錄。"));container.appendChild(p);return;}
     events.slice(0,6).forEach(function(ev){var box=node("div",null,"ft-finding");
       box.appendChild(node("strong",ev.title||ev.subject||"重大訊息"));
       box.appendChild(para(ev.event_date||ev.published_at||"日期未記錄"));
@@ -305,7 +305,7 @@
   }
   async function runWorkflow(mode,ticker,claim,target,button){
     clear(target);target.hidden=false;button.disabled=true;
-    status(L("正在讀取已串接的官方資料…","Retrieving connected official data…"));
+    status(L("正在核對官方資料…","Reviewing official evidence…"));
     var jobs=[],controller=new AbortController(),signal=controller.signal;
     var request=(url,options)=>api(url,Object.assign({},options||{},{signal}));
     function add(name,promise){jobs.push({name:name,promise:promise});}
@@ -349,7 +349,7 @@
     if(String(claim||"").trim().length>=2&&String(claim||"").length<=20000){
       add("news_ml",request("/api/news/intelligence",{method:"POST",body:JSON.stringify({text:claim})}));
     }
-    if(!jobs.length){status(L("此查核模式尚未接上資料來源。","No live data source is connected for this mode."),true);button.disabled=false;return;}
+    if(!jobs.length){status(L("請輸入可分析的新聞文字或公司代號。","Enter news text or a company ticker."),true);button.disabled=false;return;}
     var processing=window.FTProcessing?.begin(L("正在整合新聞文字與官方資料…","Combining text analysis and official records…"),{controller});
     try{
       var results=await Promise.allSettled(jobs.map(function(j){return j.promise;}));
@@ -382,15 +382,11 @@
         }else errors.push(job.name+"："+errorMsg(out.reason||new Error("Unknown error")));
       });
       if(success){
-        var msg=L("已取得 "+success+" 個後端資料來源","Received "+success+" connected backend result(s)");
-        if(missing.length)msg+=" · "+L("部分進階功能尚未部署","Some advanced endpoints are not deployed");
-        if(errors.length)msg+=" · "+L("部分資料讀取失敗","Some requests failed");
-        status(msg);
-        if(missing.length)target.appendChild(para(L("新聞主張查證／整合稽核尚未部署的功能，可以點「介面示範」查看操作流程。","Claim verification or integrity features not yet deployed can be previewed using UI demo.")));
+        status(missing.length||errors.length?L("部分資料暫時無法取得，以下為本次可用結果。","Some information is unavailable; showing available results."):"");
         errors.forEach(function(e){target.appendChild(node("div",e,"ft-status ft-error"));});
         target.scrollIntoView({behavior:"smooth",block:"start"});
       }else{
-        status(L("正式後端尚未提供此模式，請使用「介面示範」查看操作流程。","This mode is not yet available in the connected backend. Use UI demo to explore the interface."),true);
+        status(L("本次查證未能完成，請重新查詢。","Verification could not be completed. Please retry."),true);
         errors.forEach(function(e){target.appendChild(node("div",e,"ft-status ft-error"));});
       }
     }finally{window.FTProcessing?.finish(processing);button.disabled=false;}
@@ -502,7 +498,7 @@
       var code=ticker.value.trim();
       if(!/^\d{4,6}$/.test(code)){status(L("請輸入 4–6 碼公司代號。","Enter a 4–6 digit ticker."),true);return;}
       clear(result);result.hidden=false;button.disabled=true;
-      status(L("正在取得正式後端的財務資料…","Retrieving financial data from the existing backend…"));
+      status(L("正在取得財務資料與公告…","Retrieving financial statements and disclosures…"));
       var controller=new AbortController(),signal=controller.signal;
       var processing=window.FTProcessing?.begin(L("正在取得公司財務與官方公告…","Loading company financials and disclosures…"),{controller});
       try{
@@ -524,7 +520,7 @@
           old=done[1].value;renderAssessment(old,result);
         }
         if(real||old){
-          status(real?L("已取得 Cloud Run 財務後端的真實指標、規則及公告資料。","Loaded real Cloud Run financial metrics, rules and announcements."):L("已取得整合稽核後端的資料。","Loaded integrity assessment from the connected backend."));
+          status("");
           var link=$("#ft-advanced-link");if(link)link.href="financial-integrity.html?ticker="+encodeURIComponent(code)+"&expand=1";
           result.scrollIntoView({behavior:"smooth",block:"start"});
         }else{
