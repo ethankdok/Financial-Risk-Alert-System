@@ -59,6 +59,21 @@ class LiveQueryTests(unittest.TestCase):
         self.assertEqual(len(j["periods"]),len(j["required_periods"]))
         self.assertTrue(all(r["status"]=="not_attempted" for r in j["periods"][1:]))
 
+    def test_official_stages_preserve_partial_results(self):
+        job=q.new_job(q.JobInput(ticker="1806",period="2025Q3"))
+        job.update(company={"ticker":"1806","name":"冠軍","market":"上市"},stage="screen",news={"articles":[]})
+        job=q.claim(job)
+        job=q.accept(job,job["lease"],{"ok":True,"data":[]})
+        self.assertEqual(job["stage"],"disclosures")
+        job=q.claim(job)
+        job=q.accept(job,job["lease"],{"ok":True,"data":{"status":"ok","items":[{"title":"法說會公告"}]}})
+        self.assertEqual(job["stage"],"conferences")
+        job=q.claim(job)
+        job=q.accept(job,job["lease"],{"ok":False})
+        self.assertEqual(job["state"],"complete")
+        self.assertEqual(job["disclosures"]["items"][0]["title"],"法說會公告")
+        self.assertEqual(job["conferences"]["status"],"source_unavailable")
+
     def test_job_gate_and_invalid_period(self):
         for _ in range(q.MAX_ACTIVE):
             q.start(q.JobInput(ticker="1806",period="2025Q3"))
