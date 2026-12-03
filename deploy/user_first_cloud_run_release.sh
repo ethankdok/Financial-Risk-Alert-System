@@ -78,6 +78,21 @@ with urlopen(Request(sys.argv[1]+"/api/news/intelligence", data=body, headers={"
 with urlopen(sys.argv[1]+"/health", timeout=30) as response:
     assert json.load(response).get("status") == "ok"
 print("PASS deployed Cofacts screening and independent official truth-verdict contract")
+def job_api(path, body=None):
+    req = Request(sys.argv[1]+"/api/financial/live-query/jobs"+path,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={"Content-Type":"application/json"})
+    with urlopen(req, timeout=30) as response:
+        return json.load(response)["data"]
+job = job_api("", {"ticker":"2330"})
+try:
+    assert job["state"] == "ready" and job["required_periods"]
+    current = job_api("/"+job["id"])
+    assert current["period"] == job["period"]
+finally:
+    cancelled = job_api("/"+job["id"]+"/cancel", {})
+    assert cancelled["state"] == "cancelled"
+print("PASS deployed live query job create/status/cancel over Firestore")
 PY
 }
 offline(){
@@ -89,6 +104,7 @@ offline(){
   "$venv/bin/python" -m unittest discover -s tests -p 'test_public_company_directory.py'
   (cd fintrust_backend && "$venv/bin/python" -m unittest discover -s tests -p 'test_claim_verification.py')
   (cd fintrust_backend && "$venv/bin/python" -m unittest discover -s tests -p 'test_integrity_firestore_timestamps.py')
+  (cd fintrust_backend && "$venv/bin/python" -m unittest discover -s tests -p 'test_live_query.py')
   command -v node >/dev/null || die "Node.js required for frontend regression"
   for f in ft-*.js; do node --check "$f"; done
   node tests/ft_frontend_route_smoke.cjs
@@ -99,7 +115,7 @@ offline(){
 build_context(){
   CTX="$(mktemp -d)"
   # Export tracked files only, and only the paths needed by the existing Dockerfiles.
-  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","fintrust_backend/app/"))))')
+  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","cases_runtime/","fintrust_backend/app/"))))')
   git archive HEAD -- "${paths[@]}" | tar -x -C "$CTX"
   [[ -f "${FINTRUST_COFACTS_MODEL_FILE:-}" ]] || die "Set FINTRUST_COFACTS_MODEL_FILE to the supplied private cofacts_svm.json.gz before building"
   python3 - "$FINTRUST_COFACTS_MODEL_FILE" <<'PY'
@@ -108,6 +124,22 @@ from pathlib import Path
 assert hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() == "2945e6bf6e370eea524136c658ca2f3a7521b92fb86722ec29b352e1607f619c", "Wrong Cofacts artifact"
 PY
   cp -- "$FINTRUST_COFACTS_MODEL_FILE" "$CTX/models/cofacts_svm.json.gz"
+  [[ -f "${FINTRUST_CASES_RUNTIME_FILE:-}" ]] || die "Set FINTRUST_CASES_RUNTIME_FILE to fintrust_cases_runtime.zip"
+  python3 - "$FINTRUST_CASES_RUNTIME_FILE" "$CTX/cases_runtime" <<'PY'
+import hashlib, sys, zipfile
+from pathlib import Path
+archive, target = Path(sys.argv[1]), Path(sys.argv[2])
+assert hashlib.sha256(archive.read_bytes()).hexdigest() == "67f1f3092550dba2cf11827d1fa5ab4dbe5a3944039e5db5293aa5004728ff19", "Wrong original Cases source artifact"
+expected = {"pipeline.py","fetcher.py","financials.py","config/settings.json"}
+with zipfile.ZipFile(archive) as z:
+    assert set(z.namelist()) == expected and len(z.namelist()) == len(expected)
+    for name in sorted(expected):
+        dest = target/name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(z.read(name))
+PY
+  # Validate imports and exact source files before spending Cloud Build quota.
+  for module in pipeline fetcher financials; do python3 -m py_compile "$CTX/cases_runtime/$module.py"; done
 }
 stage(){
   [[ ! -e "$STATE" ]] || die "Existing release state: inspect before staging another release"
