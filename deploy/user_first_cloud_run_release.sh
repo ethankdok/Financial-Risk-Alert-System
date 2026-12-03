@@ -84,6 +84,10 @@ def job_api(path, body=None):
                   headers={"Content-Type":"application/json"})
     with urlopen(req, timeout=30) as response:
         return json.load(response)["data"]
+with urlopen(sys.argv[1]+"/api/financial/live-query/health", timeout=30) as response:
+    readiness = json.load(response)["data"]
+    assert readiness["cases_runtime"] and readiness["cofacts_runtime"], readiness
+print("PASS FastAPI original Cases and Cofacts model artifact readiness")
 job = job_api("", {"ticker":"2330"})
 try:
     assert job["state"] == "ready" and job["required_periods"]
