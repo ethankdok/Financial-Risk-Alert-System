@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers.conference_pdfs import router as conference_pdfs_router
 from app.routers.financial import router as financial_router
+from app.routers.live_query import router as live_query_router
 from app.routers.historical_research import router as historical_research_router
 from app.routers.integrity import router as integrity_router
 from app.routers.b2b import router as b2b_router
@@ -47,6 +48,7 @@ app.add_middleware(
 )
 
 app.include_router(financial_router)
+app.include_router(live_query_router)
 app.include_router(conference_pdfs_router)
 app.include_router(official_events_router)
 app.include_router(text_mining_router)
