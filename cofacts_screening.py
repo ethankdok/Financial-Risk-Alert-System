@@ -30,9 +30,10 @@ def normalize(text):
     text = unicodedata.normalize("NFKC", text).lower()
     return re.sub(r"\s+", "", re.sub(r"https?://\S+|www\.\S+", " ", text))
 
-def score_text(text, model):
+def score_with_evidence(text, model):
     counts = Counter(text[i:i+n] for n in (2, 3) for i in range(len(text)-n+1))
     norm_sq = dot = 0.0
+    contributions = []
     terms = model["terms"]
     for term, count in counts.items():
         if term in terms:
@@ -40,7 +41,25 @@ def score_text(text, model):
             weight = (1 + math.log(count)) * idf
             norm_sq += weight * weight
             dot += weight * coef
-    return None if norm_sq == 0 else model["intercept"] + dot / math.sqrt(norm_sq)
+            if coef != 0:
+                contributions.append((term, weight * coef, count))
+    if norm_sq == 0:
+        return None, []
+    norm = math.sqrt(norm_sq)
+    evidence = []
+    for direction, items in (
+        ("rumor_like", sorted((x for x in contributions if x[1] > 0), key=lambda x: (-x[1], x[0]))),
+        ("non_rumor_like", sorted((x for x in contributions if x[1] < 0), key=lambda x: (x[1], x[0]))),
+    ):
+        for term, value, count in items[:5]:
+            pos = text.index(term)
+            evidence.append({"term": term, "contribution": round(value / norm, 8),
+                             "count": count, "direction": direction,
+                             "normalized_excerpt": text[max(0, pos-12):pos+len(term)+12]})
+    return model["intercept"] + dot / norm, evidence
+
+def score_text(text, model):
+    return score_with_evidence(text, model)[0]
 
 def screen(text):
     model = load_model()
@@ -48,12 +67,13 @@ def screen(text):
         return {"status": "unavailable"}
     norm = normalize(text)
     truncated = len(norm) > 1500
-    score = score_text(norm[:1500], model) if len(norm) >= 12 else None
+    score, evidence = score_with_evidence(norm[:1500], model) if len(norm) >= 12 else (None, [])
     if score is None:
         return {"status": "insufficient_text", "truncated": truncated}
     return {"status": "screened", "model": "Cofacts TF-IDF + Linear SVM", "model_version": "cofacts-svm-v1",
             "label": "rumor_like" if score >= model["threshold"] else "non_rumor_like",
             "decision_margin": round(score, 6), "threshold": model["threshold"], "truncated": truncated,
+            "feature_evidence": evidence, "explanation_method": "tfidf_weight_times_linear_svm_coefficient",
             "train_count": model["train_n"], "test_count": model["test_n"],
             "source": model["source"], "attribution": model["attribution"],
             "scope": "Cofacts financial-keyword LINE messages; not a factual verdict or probability"}
