@@ -28,10 +28,14 @@ async function pdf(file,status){
 async function sheets(file){
  await load("xlsx");if(!window.XLSX)throw Error("Spreadsheet parser unavailable");
  const wb=window.XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:true});
- const out=[];for(const name of wb.SheetNames.slice(0,8)){
+ const out=[];let partial=wb.SheetNames.length>8;
+ for(const name of wb.SheetNames.slice(0,8)){
   const rows=window.XLSX.utils.sheet_to_csv(wb.Sheets[name],{blankrows:false});
-  out.push("["+name+"]\n"+rows.slice(0,40000));if(out.join("\n").length>MAX_TEXT)break;
- }return {text:out.join("\n"),format:"spreadsheet",notice:wb.SheetNames.length>8?zh("僅擷取前 8 個工作表","Only the first 8 worksheets were extracted"):""};
+  if(rows.length>40000)partial=true;
+  out.push("["+name+"]\n"+rows.slice(0,40000));
+  if(out.join("\n").length>MAX_TEXT){partial=true;break;}
+ }
+ return {text:out.join("\n"),format:"spreadsheet",notice:partial?zh("工作表或列數已截斷，僅部分擷取","Worksheets or rows were truncated; partial extraction only"):""};
 }
 async function documentText(file){
  await load("docx");if(!window.mammoth)throw Error("Document parser unavailable");
