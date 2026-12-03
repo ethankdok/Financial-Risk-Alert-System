@@ -23,6 +23,7 @@ jobs:
         run: |
           python3 -m py_compile app.py news_intelligence.py scripts/fintrust_user_first_ui_smoke.py company_directory.py
           python3 -m unittest discover -s tests -p 'test_news_intelligence.py'
+          python3 -m unittest discover -s tests -p 'test_news_annotation_queue.py'
           python3 -m unittest discover -s tests -p 'test_claim_verification_proxy.py'
           python3 -m unittest discover -s tests -p 'test_public_company_directory.py'
           python3 -m unittest discover -s tests -p 'test_managed_member_auth.py'

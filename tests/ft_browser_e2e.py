@@ -27,6 +27,8 @@ def attach(page, name, mime, data, expected, timeout=60000):
     page.locator("#ft-query").fill("")
     page.locator("#ft-attach").set_input_files({"name":name,"mimeType":mime,"buffer":data})
     expect(page.locator("#ft-query")).to_have_value(re.compile(re.escape(expected), re.I), timeout=timeout)
+    expect(page.locator("#ft-processing-dialog")).to_have_count(1)
+    expect(page.locator("#ft-processing-dialog")).to_be_hidden()
     passed("file extraction " + name)
 
 with sync_playwright() as pw:
@@ -139,6 +141,9 @@ with sync_playwright() as pw:
     assert ingest.ok, ingest.text()
     claim("台積電 2025 年第三季毛利率為 59.5%", "supported")
     claim("台積電 2025 年第三季毛利率為 10%", "conflicting")
+    expect(page.locator("#ft-processing-dialog")).to_have_count(1)
+    expect(page.locator("#ft-processing-dialog")).to_be_hidden()
+    passed("real processing dialog closes after claim verification and restores controls")
     passed("actual browser-to-API claim insufficient/support/conflict with isolated synthetic fixture")
     page.locator("#ft-mode").select_option("text")
     page.locator("#ft-query").fill("CI test text")
