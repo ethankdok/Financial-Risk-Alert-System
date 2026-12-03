@@ -1,0 +1,59 @@
+"""Cofacts Taiwan message screening, separate from official factual verdicts."""
+import gzip
+import hashlib
+import json
+import math
+import os
+import re
+import unicodedata
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
+
+SHA256 = "2945e6bf6e370eea524136c658ca2f3a7521b92fb86722ec29b352e1607f619c"
+MODEL_PATH = Path(__file__).resolve().parent / "models" / "cofacts_svm.json.gz"
+
+@lru_cache(maxsize=1)
+def load_model():
+    path = Path(os.getenv("FINTRUST_COFACTS_MODEL_PATH", str(MODEL_PATH)))
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != SHA256:
+        raise ValueError("Cofacts model digest mismatch")
+    model = json.loads(gzip.decompress(raw))
+    if model.get("schema") != "fintrust-cofacts-svm-v1":
+        raise ValueError("Unsupported Cofacts model schema")
+    return model
+
+def normalize(text):
+    text = unicodedata.normalize("NFKC", text).lower()
+    return re.sub(r"\s+", "", re.sub(r"https?://\S+|www\.\S+", " ", text))
+
+def score_text(text, model):
+    counts = Counter(text[i:i+n] for n in (2, 3) for i in range(len(text)-n+1))
+    norm_sq = dot = 0.0
+    terms = model["terms"]
+    for term, count in counts.items():
+        if term in terms:
+            idf, coef = terms[term]
+            weight = (1 + math.log(count)) * idf
+            norm_sq += weight * weight
+            dot += weight * coef
+    return None if norm_sq == 0 else model["intercept"] + dot / math.sqrt(norm_sq)
+
+def screen(text):
+    model = load_model()
+    if model is None:
+        return {"status": "unavailable"}
+    norm = normalize(text)
+    truncated = len(norm) > 1500
+    score = score_text(norm[:1500], model) if len(norm) >= 12 else None
+    if score is None:
+        return {"status": "insufficient_text", "truncated": truncated}
+    return {"status": "screened", "model": "Cofacts TF-IDF + Linear SVM", "model_version": "cofacts-svm-v1",
+            "label": "rumor_like" if score >= model["threshold"] else "non_rumor_like",
+            "decision_margin": round(score, 6), "threshold": model["threshold"], "truncated": truncated,
+            "train_count": model["train_n"], "test_count": model["test_n"],
+            "source": model["source"], "attribution": model["attribution"],
+            "scope": "Cofacts financial-keyword LINE messages; not a factual verdict or probability"}
