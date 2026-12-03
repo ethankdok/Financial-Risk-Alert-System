@@ -76,6 +76,7 @@ function render(container,result,opts={}){
  const snapshot=card.financial_snapshot||{},analysis=Object.keys(snapshot).length?snapshot:card;
  container.hidden=false;container.replaceChildren();
  const root=el("div",null,"ft-live-report");container.appendChild(root);
+ const evidenceRoot=opts.externalTarget||root;
  const top=el("div",null,"ft-live-heading");
  const intro=el("div");const name=card.company_name||snapshot.company_name||window.FTCompanies?.get?.(ticker)?.name||ticker;intro.appendChild(el("h2",name===ticker?ticker:name+"（"+ticker+"）"));
  intro.appendChild(el("p",t("歷史營運指標與官方公告","Historical operating metrics and disclosures")+" · "+(card.subindustry||analysis.subindustry||t("公司資料","Company data")),"ft-sheet-meta"));
@@ -88,7 +89,7 @@ function render(container,result,opts={}){
  [
   [t("歷史財務指標","Historical metrics"),distinctMetricCount||arr(card.key_metrics).length],
   [t("觸發風險規則","Triggered screening rules"),arr(card.rule_cards||analysis.rule_cards).length?triggeredCount:"—"],
-  [t("官方重大訊息","Official disclosures"),eventCount]
+  ...(!opts.externalTarget?[[t("官方重大訊息","Official disclosures"),eventCount]]:[])
  ].forEach(([label,count])=>{
   const cardEl=el("div",null,"ft-live-glance-card");
   cardEl.appendChild(el("strong",String(count)));
@@ -144,7 +145,7 @@ function render(container,result,opts={}){
   sectionRules.appendChild(el("p",t("規則是財務趨勢篩檢，不代表財報造假。","These are financial screening rules, not proof of false reporting."),"ft-sheet-meta"));
   root.appendChild(sectionRules);
  }
- const conferences=arr(card.investor_conferences);
+ const conferences=opts.includeConferences===false?[]:arr(card.investor_conferences);
  const conferenceSection=section(t("法說會／法人說明會","Investor conferences / IR"));
  if(conferences.length){
   conferenceSection.appendChild(sheet([t("活動日期","Event date"),t("法說會","Conference"),t("內容摘要","Summary")],conferences.slice(0,12).map(c=>[
@@ -160,19 +161,19 @@ function render(container,result,opts={}){
   }
   conferenceSection.appendChild(el("p",t("依公告及活動日期排列。","Listed by disclosure and event dates."),"ft-sheet-meta"));
  }
- if(conferences.length)root.appendChild(conferenceSection);
- if(events.length){
+ if(conferences.length)evidenceRoot.appendChild(conferenceSection);
+ if(events.length&&opts.includeDisclosures!==false){
   const eventsSection=section(t("官方重大訊息","Official material disclosures"));
   const table=sheet([t("日期","Date"),t("重大訊息","Announcement"),t("資料來源","Source")],events.slice(0,12).map(v=>[
    v.event_date||v.published_at||"—",(v.title||v.subject||"—")+(v.text?"｜"+v.text:""),v.source_name||"TWSE"
   ]));eventsSection.appendChild(table);
   const sources=[...new Set(events.map(ev=>allowUrl(ev.source_url||ev.official_url||"")).filter(Boolean))].slice(0,3);
   for(const href of sources){const a=el("a",t("查看交易所公開資訊","View exchange disclosure source"),"ft-inline-link");a.href=href;a.target="_blank";a.rel="noopener noreferrer";eventsSection.appendChild(a);}
-  root.appendChild(eventsSection);
+  evidenceRoot.appendChild(eventsSection);
  }
  const sync=card.material_event_status;
- if(sync&&typeof sync==="object"){
-  root.appendChild(el("p",t("重大訊息最後查詢：","Disclosures last checked: ")+(sync.last_checked_at?String(sync.last_checked_at).slice(0,19):"—"),"ft-sheet-meta"));
+ if(sync&&typeof sync==="object"&&opts.includeDisclosures!==false){
+  evidenceRoot.appendChild(el("p",t("重大訊息最後查詢：","Disclosures last checked: ")+(sync.last_checked_at?String(sync.last_checked_at).slice(0,19):"—"),"ft-sheet-meta"));
  }
  const origin=arr(card.sources||analysis.sources);
  if(origin.length){
@@ -202,7 +203,7 @@ function render(container,result,opts={}){
    }
    news.appendChild(article);
   }
-  root.appendChild(news);
+  evidenceRoot.appendChild(news);
  }
  if(typeof opts.claim==="string"&&opts.claim.trim()){
   const inquiry=section(t("輸入內容","Submitted claim"));
