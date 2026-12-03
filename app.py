@@ -1364,6 +1364,17 @@ def clear_audit_logs():
     return jsonify({"ok": True})
 
 
+@app.post("/api/news/intelligence")
+def news_intelligence_api():
+    """Classify investment-persuasion and rumor cues; truth needs separate evidence."""
+    from news_intelligence import analyze_news
+    payload = request.get_json(silent=True) or {}
+    try:
+        return jsonify(analyze_news(payload.get("text", "")))
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 422
+
+
 @app.post("/api/analyze")
 def analyze_text():
     data = request.get_json(silent=True) or {}
