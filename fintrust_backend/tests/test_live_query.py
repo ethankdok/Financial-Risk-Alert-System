@@ -21,9 +21,22 @@ class LiveQueryTests(unittest.TestCase):
         self.env.stop()
 
     def test_exact_quarter_dependencies(self):
-        self.assertEqual(set(q.required_periods("2025Q3")), {"2025Q3","2024Q3","2024Q4","2023Q3","2023Q4","2022Q3","2022Q4"})
-        self.assertEqual(q.required_periods("2025Q4"), ["2025Q4","2024Q4","2023Q4"])
+        self.assertEqual(set(q.required_periods("2025Q3")), {"2025Q3","2025Q2","2024Q3","2024Q4","2023Q3","2023Q4","2022Q3","2022Q4"})
+        self.assertEqual(q.required_periods("2025Q4"), ["2025Q4","2025Q3","2024Q4","2023Q4"])
         self.assertEqual(q.required_periods("2025Q3")[0], "2025Q3")
+
+    def test_dual_model_stage_and_text_privacy(self):
+        job=q.new_job(q.JobInput(ticker="1806",period="2025Q3"))
+        job.update(company={"ticker":"1806"},stage="calculate",periods=[{"period":"2025Q3","_model_text":{"x":"private"}}])
+        job=q.claim(job)
+        job=q.accept(job,job["lease"],{"ok":True,"data":{}})
+        self.assertEqual(job["stage"],"model")
+        self.assertNotIn("_model_text",q.public(job)["periods"][0])
+        job=q.claim(job)
+        job=q.accept(job,job["lease"],{"ok":True,"data":[{"prediction":"Y"}]})
+        self.assertEqual(job["risk_models"][0]["prediction"],"Y")
+        self.assertNotIn("_model_text",job["periods"][0])
+        self.assertEqual(job["stage"],"news")
 
     def test_cancel_ready_job_and_release_slot(self):
         j=q.start(q.JobInput(ticker="1806",period="2025Q3"))
