@@ -309,6 +309,11 @@
     function add(name,promise){jobs.push({name:name,promise:promise});}
     var validTicker=/^\d{4,6}$/.test(String(ticker||""));
     if(mode==="integrated"||mode==="claim"){
+      if(String(claim||"").trim().length>5000){
+        status(L("內容超過主張查核的 5,000 字限制。請選取可核對的具體財務敘述再執行；匯入檔案不表示全文均已查證。","Text exceeds the 5,000-character claim-verification limit. Select a specific verifiable financial statement; importing a file is not full-document verification."),true);
+        target.appendChild(para(L("尚未執行主張核驗。","No claim verification was run.")));
+        button.disabled=false;return;
+      }
       if(!validTicker){
         status(L("請先輸入有效的公司代號。","Enter a valid company ticker."),true);
         button.disabled=false;return;
