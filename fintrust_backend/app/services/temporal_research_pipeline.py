@@ -8,7 +8,7 @@ import os
 import re
 import sqlite3
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -388,14 +388,8 @@ def build_features(store, ticker, cutoff, months=24):
     events = [e for e in store.read("events",ticker) if aware(e["published_at"]) <= cutoff]
     facts = [f for f in store.read("facts",ticker) if aware(f["filed_at"]) <= cutoff]
     cov = store.read("coverage",ticker)
-    # Never silently choose between contradictory first-version values.
-    values = {}
-    conflict = set()
-    for f in facts:
-        key = (f["period"],f["metric"],f["unit"])
-        if key in values and float(values[key]["value"]) != float(f["value"]):
-            conflict.add(key)
-        values[key] = f
+    # Detect conflicts only using observations available at each time step.
+    conflicts = set()
     timeline = []
     for month in keys:
         period_events = [e for e in events if aware(e["published_at"]).astimezone(TZ).strftime("%Y-%m")==month]
@@ -412,7 +406,17 @@ def build_features(store, ticker, cutoff, months=24):
         y,m=map(int,month.split("-"))
         next_month=datetime(y+(m==12),m%12+1,1,tzinfo=TZ)
         edge=min(cutoff,next_month.astimezone(timezone.utc)-timedelta(microseconds=1))
-        available=[f for k,f in values.items() if k not in conflict and aware(f["filed_at"])<=edge]
+        versions = defaultdict(list)
+        for f in facts:
+            if aware(f["filed_at"]) <= edge:
+                versions[(f["period"],f["metric"])].append(f)
+        available = []
+        for key, records in versions.items():
+            signatures = {(float(f["value"]), f["unit"], f["archive_sha256"]) for f in records}
+            if len(signatures) != 1:
+                conflicts.add(key)
+                continue
+            available.append(min(records, key=lambda f: f["filed_at"]))
         latest={}
         for f in sorted(available,key=lambda f:(f["period"],f["filed_at"])):
             latest[(f["metric"],f["unit"])]=f
@@ -420,12 +424,52 @@ def build_features(store, ticker, cutoff, months=24):
                          "official_count_observed":sum(e["source"] in OFFICIAL for e in unique.values()),
                          "news_count_observed":sum(e["source"] not in OFFICIAL for e in unique.values()),
                          "topic_counts_observed":{t:counts[t] for t in TOPICS},
+                         "financial_indicators": calculate_archived_indicators(ticker,available),
                          "financial_facts":[{"metric":f["metric"],"value":f["value"],"unit":f["unit"],
                              "period":f["period"],"filed_at":f["filed_at"],"archive_sha256":f["archive_sha256"]}
                              for f in latest.values()]})
     return {"ticker":ticker,"cutoff":cutoff.isoformat(),"schema_version":"temporal-v1",
-            "timeline":timeline,"conflicting_fact_keys":sorted(conflict),
+            "timeline":timeline,"conflicting_fact_keys":sorted(conflicts),
             "training_ready":False,
             "limitations":["Observed counts are lower bounds until coverage is independently reconciled.",
                            "News entity matches require review; historical archive authorization and labels are separate gates.",
                            "Numeric inputs require externally verified first-submission provenance."]}
+
+
+def calculate_archived_indicators(ticker, facts):
+    """Reuse the live XBRL calculation engine without downloading newer versions.
+
+    Only canonical field codes from the existing CASES extractor, with one
+    verified archive and a single currency per quarter, are eligible.
+    """
+    if not facts:
+        return {"status":"missing","features":{}}
+    by_period = defaultdict(list)
+    for fact in facts:
+        by_period[fact["period"]].append(fact)
+    periods = []
+    for period, rows in sorted(by_period.items()):
+        hashes = {f["archive_sha256"] for f in rows}
+        currencies = {f.get("currency") for f in rows}
+        if len(hashes)!=1 or len(currencies)!=1 or None in currencies:
+            continue
+        if any(f.get("mapping_version") is None for f in rows):
+            continue
+        if len({f["mapping_version"] for f in rows}) != 1:
+            continue
+        periods.append({"period":period,"status":"available","scope":"cr","currency":next(iter(currencies)),
+                        "sha":next(iter(hashes)),"version":"first_verified",
+                        "values":{f["metric"]:float(f["value"]) for f in rows}})
+    if not periods:
+        return {"status":"unverified_mapping","features":{}}
+    try:
+        from app.services.live_query_worker import calculate_stage, cases_modules
+        _,_,F = cases_modules()
+        if any(f.get("mapping_version") != F.MAP_VERSION for f in facts):
+            return {"status":"mapping_mismatch","features":{}}
+        result = calculate_stage({"company":{"ticker":ticker},"period":periods[-1]["period"],"periods":periods})
+    except (ImportError,OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError) as exc:
+        return {"status":"calculation_unavailable","features":{},"error_type":type(exc).__name__}
+    return {k:v for k,v in result.items() if k in {"status","period","basis","features","beneish","dechow",
+                                                  "eight_features","source_lineage","mapping_version",
+                                                  "absent_line_assumption","available_periods"}}
