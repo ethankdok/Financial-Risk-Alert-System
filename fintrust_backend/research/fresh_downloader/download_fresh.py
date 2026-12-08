@@ -172,7 +172,7 @@ def disclosures(c,samples,months,max_jobs):
 
 def zip_members(z,period):
     # Only consolidated reports. Case-insensitive exact filename, not individual statements.
-    out={};pat=re.compile(r'(?:^|/)tifrs-fr\d+-m\d+-[a-z0-9]+-cr-(\d{4,6})-'+re.escape(period)+r'\.html?$',re.I)
+    out={};pat=re.compile(r'(?:^|/)tifrs-fr\d+-m\d+-[a-z0-9]+-cr-(\d{4,6})-'+re.escape(period)+r'\.(?:html?|xml)$',re.I)
     for info in z.infolist():
         m=pat.search(info.filename.replace('\\','/'))
         if m:out.setdefault(m[1],[]).append(info)
@@ -180,7 +180,11 @@ def zip_members(z,period):
 
 def valid_ix(raw,code,period):
     # Context entity identifiers can be tax IDs, so archive identity validation is separate.
-    return bool(re.search(rb'<(?:ix:nonfraction|ix:nonnumeric|ix:header)\b',raw,re.I)) and len(raw)>1000
+    # Inline XBRL (html) or a classic XBRL instance (xml, used in the early 2018-2019 trial quarters).
+    return bool(re.search(rb'<(?:ix:nonfraction|ix:nonnumeric|ix:header|(?:xbrli:)?xbrl)\b',raw,re.I)) and len(raw)>1000
+
+def raw_suffix(raw):
+    return '.xml' if re.search(rb'<(?:xbrli:)?xbrl\b',raw[:5000],re.I) and not re.search(rb'<html\b',raw[:5000],re.I) else '.html'
 
 def needed_quarters(samples,months,warmup):
     """period -> tickers whose filing could legally exist at each sample's cutoff.
@@ -218,7 +222,7 @@ def filings(c,samples,months,warmup,max_jobs,single_fallback):
                     if member.file_size>100_000_000:continue
                     raw=z.read(member)
                     if not valid_ix(raw,code,period):continue
-                    path=c.archive('ixbrl',raw,'.html');dump(c.root/'filings'/code/(period+'.json'),dict(ticker=code,period=period,scope='consolidated_filename',version='unverified',filed_at=None,source_url=url,archive=path,sha256=sha(raw),bulk_archive=loc,member=member.filename,identity_status='filename_only'));count+=1
+                    path=c.archive('ixbrl',raw,raw_suffix(raw));dump(c.root/'filings'/code/(period+'.json'),dict(ticker=code,period=period,scope='consolidated_filename',version='unverified',filed_at=None,source_url=url,archive=path,sha256=sha(raw),bulk_archive=loc,member=member.filename,identity_status='filename_only'));count+=1
             c.record(key,'downloaded',count=count,requested=len(pending),archive=loc)
         except PermissionError as e:c.record(key,'blocked',error=str(e));break
         except Exception as e:c.record(key,'failed',error=str(e)[:300])
@@ -233,7 +237,7 @@ def filings(c,samples,months,warmup,max_jobs,single_fallback):
                     params={'functionName':'t164sb01','step':'9','co_id':code,'year':period[:4],'season':period[-1],'report_id':'C'}
                     raw,url=c.fetch(SINGLE,params,limit=100_000_000)
                     if not valid_ix(raw,code,period):raise ValueError('not recognizable iXBRL')
-                    path=c.archive('ixbrl',raw,'.html');dump(dest,dict(ticker=code,period=period,scope='consolidated_filename',version='unverified',filed_at=None,source_url=url,archive=path,sha256=sha(raw),identity_status='requested_filename_only'));c.record(k,'downloaded',archive=path)
+                    path=c.archive('ixbrl',raw,raw_suffix(raw));dump(dest,dict(ticker=code,period=period,scope='consolidated_filename',version='unverified',filed_at=None,source_url=url,archive=path,sha256=sha(raw),identity_status='requested_filename_only'));c.record(k,'downloaded',archive=path)
                 except PermissionError as e:c.record(k,'blocked',error=str(e));return
                 except Exception as e:c.record(k,'failed',error=str(e)[:300])
 

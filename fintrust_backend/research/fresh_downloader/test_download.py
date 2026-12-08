@@ -25,4 +25,11 @@ class Test(unittest.TestCase):
   b=io.BytesIO()
   with zipfile.ZipFile(b,'w') as z:z.writestr('x/tifrs-fr1-m1-basi-cr-2801-2021Q2.html','t')
   with zipfile.ZipFile(b) as z:self.assertEqual(len(zip_members(z,'2021Q2')['2801']),1)
+ def test_zip_xml_instance_early_quarters(self):
+  # 2018Q3 bulk ZIP holds classic XBRL instances (.xml), verified against a real ZIP listing.
+  b=io.BytesIO()
+  with zipfile.ZipFile(b,'w') as z:z.writestr('tifrs-fr1-m1-ci-cr-1806-2018Q3.xml','t');z.writestr('tifrs-fr1-m1-ci-ir-4205-2018Q3.xml','t')
+  with zipfile.ZipFile(b) as z:m=zip_members(z,'2018Q3');self.assertEqual(len(m['1806']),1);self.assertNotIn('4205',m)
+  raw=b'<?xml version="1.0"?><xbrli:xbrl xmlns:xbrli="x">'+b'a'*1200+b'</xbrli:xbrl>'
+  self.assertTrue(valid_ix(raw,'1806','2018Q3'));self.assertEqual(raw_suffix(raw),'.xml')
 if __name__=='__main__':unittest.main()
