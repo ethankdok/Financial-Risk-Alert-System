@@ -109,7 +109,7 @@ def features_asof(rows, cutoff):
     # The last COMPLETE quarter at cutoff, and the one before it.
     q=quarter_start(local)
     next_q=quarter_start(q+timedelta(days=100))
-    if local >= next_q-timedelta(microseconds=1):
+    if local >= next_q-timedelta(seconds=1):
         # At exact quarter end use that completed quarter.
         end=next_q
         start=q
