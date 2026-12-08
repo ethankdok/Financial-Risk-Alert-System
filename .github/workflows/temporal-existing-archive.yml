@@ -1,0 +1,57 @@
+name: Reuse existing financial archive
+on:
+  push:
+    branches: [feature/fintrust-temporal-data-pipeline-20261208]
+    paths: ['.github/workflows/temporal-existing-archive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read existing API without retriggering downloads
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse, concurrent.futures
+          from pathlib import Path
+          from collections import Counter
+          base='https://fintrust-api-v53gsmuxdq-de.a.run.app'
+          cases={'8084':'2021Q4','2358':'2022Q4','8927':'2022Q4','4132':'2020Q4','8935':'2020Q4','1806':'2020Q3','4950':'2021Q3','3191':'2019Q2'}
+          controls={'8096':'8084','9921':'2358','8931':'8927','6549':'4132','8938':'8935','1809':'1806','8928':'4950','3229':'3191'}
+          def get(path):
+              try:
+                  with urllib.request.urlopen(base+path,timeout=15) as res:
+                      return json.load(res),None
+              except Exception as e:
+                  return None,str(e)[:200]
+          health,err=get('/api/v1/financial/live-query/health')
+          print('HEALTH',health,err,flush=True)
+          def fetch(item):
+              ticker,q=item
+              facts,e=get('/api/v1/financial/companies/'+ticker+'/facts?limit=5000')
+              rows=facts.get('facts',[]) if isinstance(facts,dict) else []
+              y,n=int(q[:4]),int(q[-1]); t=y*4+n-1
+              periods=[f'{(t-i)//4}Q{(t-i)%4+1}' for i in range(1,9)]
+              archive=[]
+              for p in periods:
+                  a,error=get('/api/v1/financial/live-query/model/company/'+ticker+'/'+p+'?report_type=quarter')
+                  for model in (a or {}).get('risk_models',[]):
+                      if model.get('source')=='archived_research_features':
+                          archive.append({'ticker':ticker,'period':p,'features':model.get('features',{}),'source':model.get('source'),'observed_feature_count':model.get('observed_feature_count')})
+              report={'ticker':ticker,'facts':len(rows),'facts_with_filed_at':sum(bool(r.get('filed_at')) for r in rows),'fact_keys':sorted({k for r in rows for k in r}),'archived_quarters':len(archive),'error':e}
+              print('AUDIT',json.dumps(report,ensure_ascii=False),flush=True)
+              return {'report':report,'facts':rows,'archived_features':archive}
+          items=list(cases.items())+[(c,cases[p]) for c,p in controls.items()]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              results=list(pool.map(fetch,items))
+          Path('existing_financial_archive.json').write_text(json.dumps(results,ensure_ascii=False,indent=2))
+          print('SUMMARY',json.dumps([r['report'] for r in results],ensure_ascii=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: existing-financial-archive-audit
+          path: existing_financial_archive.json
