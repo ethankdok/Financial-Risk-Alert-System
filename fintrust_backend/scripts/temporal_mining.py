@@ -1,0 +1,320 @@
+"""Cleaning, feature engineering, clustering and (when data allows) leave-one-industry-out evaluation.
+
+Consumes the output folder of research/fresh_downloader/download_fresh.py (cohort.csv, events/<code>/<year>.json,
+progress.sqlite3) or, for a smoke run, research/curated_event_candidates.jsonl.
+Run from fintrust_backend:
+    python -m scripts.temporal_mining --fresh fintrust_fresh --out data/mining [--financials features.csv]
+    python -m scripts.temporal_mining --curated research/curated_event_candidates.jsonl --out data/mining_smoke
+
+Rules enforced here (each one is covered by tests/test_temporal_mining.py):
+  * only events with published_at <= cutoff and inside the 24-month window are used (MOPS year pages also return
+    events after the cutoff; the downloader keeps them, this module drops them);
+  * financial values come only from quarters whose statutory filing deadline is before the cutoff (filed_at is not
+    verified by the downloader, so the deadline is the conservative rule);
+  * vectorizer / SVD / KMeans / imputer / scaler are fit on training folds only;
+  * no label is inferred from a missing record; missing stays NaN;
+  * supervised metrics are produced only when >=3 industry groups each have a positive and a control with complete
+    source coverage; otherwise the report says "blocked" and gives no score.
+"""
+from __future__ import annotations
+
+import argparse, csv, json, re, sqlite3
+from collections import Counter
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+
+from app.services import temporal_research_pipeline as p
+from app.services import temporal_text_features as t
+from scripts.temporal_backfill import quarter_cutoff
+
+TZ = p.TZ
+OK_STATUS = {"parsed_unreconciled", "explicit_empty", "listing_parsed", "source_reported_empty"}
+TOPICS = list(p.TOPICS)
+FIN_COLS = ["DSRI", "GMI", "AQI", "SGI", "DEPI", "SGAI", "LVGI", "TATA", "RSST", "CH_REC", "CH_INV", "SOFT_ASSETS",
+            "CH_CS", "CH_ROA", "ISSUE", "M_Score", "F_Score"]
+
+
+# ----------------------------------------------------------------------------- time rules
+def quarter_end(period: str) -> date:
+    y, m = int(period[:4]), 3 * int(period[-1])
+    return date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+
+
+def filing_deadline(period: str) -> date:
+    """Q1-Q3 reports are due 45 days after quarter end, the annual (Q4) report 90 days."""
+    return quarter_end(period) + timedelta(days=90 if period.endswith("Q4") else 45)
+
+
+def usable_period(period: str, cutoff: datetime) -> bool:
+    return filing_deadline(period) < cutoff.astimezone(TZ).date()
+
+
+# ----------------------------------------------------------------------------- loading
+def to_event(source, ticker, title, text, ts, url):
+    try:
+        url = p.safe_url(url)
+    except ValueError:
+        url = "https://mops.twse.com.tw/"
+    return p.event(source, ticker, title, text, ts, url, {})
+
+
+def load_fresh(root: Path):
+    cohort = list(csv.DictReader(open(root / "cohort.csv", encoding="utf-8-sig")))
+    events: dict[str, list] = {}
+    for f in sorted((root / "events").glob("*/*.json")):
+        code = f.parent.name
+        for r in json.loads(f.read_text(encoding="utf-8")):
+            events.setdefault(code, []).append(to_event("mops", code, r["title"], "", r["published_at"], r.get("source_url", "")))
+    status = {}
+    db = root / "progress.sqlite3"
+    if db.exists():
+        with sqlite3.connect(db) as c:
+            status = {k: s for k, s in c.execute("SELECT key,status FROM jobs WHERE key LIKE 'mops:%'")}
+    return cohort, events, status
+
+
+def load_curated(path: Path):
+    events: dict[str, list] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        r = json.loads(line)
+        ts = p.published(r["published_date"])
+        events.setdefault(r["ticker"], []).append(to_event("curated", r["ticker"], r["title"], r.get("summary", ""), ts, r.get("source_url", "")))
+    cohort = [dict(ticker=k, target_quarter=v[0], y="1", industry="", label_status="project_case") for k, v in p.CASES.items()]
+    return cohort, events, {}
+
+
+def load_financials(path):
+    if not path:
+        return {}
+    out: dict[str, list] = {}
+    for r in csv.DictReader(open(path, encoding="utf-8-sig")):
+        out.setdefault(r["code"], []).append(r)
+    return out
+
+
+# ----------------------------------------------------------------------------- features
+def window_events(events, cutoff, months=24):
+    first = p.month_starts(cutoff, months)[0]
+    lo = datetime(int(first[:4]), int(first[5:]), 1, tzinfo=TZ)
+    return t.dedup([e for e in events if lo <= t.timestamp(e) <= cutoff.astimezone(TZ)])
+
+
+def num(x):
+    try:
+        v = float(x)
+        return v if np.isfinite(v) else np.nan
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def financial_asof(rows, cutoff):
+    usable = sorted((r for r in rows if usable_period(r["period"], cutoff)), key=lambda r: r["period"])
+    out = {f"fin_{c}": np.nan for c in FIN_COLS}
+    out.update(fin_period="", fin_M_Score_delta=np.nan, fin_F_Score_delta=np.nan)
+    if usable:
+        last = usable[-1]
+        out.update({f"fin_{c}": num(last.get(c)) for c in FIN_COLS}, fin_period=last["period"])
+        if len(usable) > 1:
+            out["fin_M_Score_delta"] = num(last.get("M_Score")) - num(usable[-2].get("M_Score"))
+            out["fin_F_Score_delta"] = num(last.get("F_Score")) - num(usable[-2].get("F_Score"))
+    return out
+
+
+def sample_row(s, events, fin, status, months=24):
+    cutoff = quarter_cutoff(s["target_quarter"])
+    ev = window_events(events.get(s["ticker"], []), cutoff, months)
+    years = sorted({int(m[:4]) for m in p.month_starts(cutoff, months)})
+    cov = [status.get(f"mops:{s['ticker']}:{y}", "not_collected") for y in years]
+    row = dict(ticker=s["ticker"], target_quarter=s["target_quarter"], y=int(s["y"]), industry=s.get("industry", ""),
+               cutoff=cutoff.isoformat(), n_events=len(ev), source_coverage="|".join(cov),
+               eligible=bool(ev) and bool(cov) and all(c in OK_STATUS for c in cov))
+    asof = t.features_asof(ev, cutoff)
+    row.update({k: asof[k] for k in t.FIELDS})
+    for days in (30, 90, 180, 365):
+        w = [e for e in ev if t.timestamp(e) > cutoff.astimezone(TZ) - timedelta(days=days)]
+        a = t.aggregate(w)
+        row.update({f"w{days}_{k}": a[k] for k in t.FIELDS}, **{f"w{days}_n": len(w)})
+        c = Counter(x for e in w for x in e["topics"])
+        row.update({f"w{days}_topic_{k}": c[k] for k in TOPICS})
+    row.update(financial_asof(fin.get(s["ticker"], []), cutoff))
+    return row, ev
+
+
+def monthly_panel(s, events, status, months=24):
+    cutoff = quarter_cutoff(s["target_quarter"])
+    allv = [e for e in events.get(s["ticker"], []) if t.timestamp(e) <= cutoff.astimezone(TZ)]
+    out = []
+    for m in p.month_starts(cutoff, months):
+        y, mo = int(m[:4]), int(m[5:])
+        edge = min(cutoff.astimezone(TZ), datetime(y + (mo == 12), mo % 12 + 1, 1, tzinfo=TZ) - timedelta(microseconds=1))
+        inm = t.dedup([e for e in allv if t.timestamp(e).strftime("%Y-%m") == m])
+        a = t.features_asof(t.dedup(allv), edge)
+        c = Counter(x for e in inm for x in e["topics"])
+        out.append(dict(ticker=s["ticker"], target_quarter=s["target_quarter"], month=m, events_in_month=len(inm),
+                        mops_year_status=status.get(f"mops:{s['ticker']}:{y}", "not_collected"),
+                        **{k: a[k] for k in t.FIELDS}, **{f"topic_{k}": c[k] for k in TOPICS}))
+    return out
+
+
+# ----------------------------------------------------------------------------- clustering
+def clean_title(e):
+    return re.sub(r"\d+", "NUM", t.normalized(e["title"]))
+
+
+def cluster_report(docs, seed=42):
+    from sklearn.cluster import AgglomerativeClustering, KMeans
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score, silhouette_score
+    from sklearn.preprocessing import normalize
+    if len(docs) < 12:
+        return {"blocked": f"only {len(docs)} documents"}, None
+    X = TfidfVectorizer(analyzer="char", ngram_range=(2, 3), min_df=2, sublinear_tf=True).fit_transform(docs)
+    Z = normalize(TruncatedSVD(n_components=max(2, min(50, X.shape[1] - 1, X.shape[0] - 1)), random_state=seed).fit_transform(X))
+    res, best = {}, None
+    for name, make in (("kmeans", lambda k: KMeans(k, n_init=10, random_state=seed)),
+                       ("hierarchical_ward", lambda k: AgglomerativeClustering(n_clusters=k))):
+        rows = []
+        for k in range(2, min(9, len(docs) // 3) + 1):
+            lab = make(k).fit_predict(Z)
+            if len(set(lab)) < 2:
+                continue
+            rows.append(dict(k=k, silhouette=float(silhouette_score(Z, lab)), davies_bouldin=float(davies_bouldin_score(Z, lab)),
+                             calinski_harabasz=float(calinski_harabasz_score(Z, lab)), labels=lab.tolist()))
+        if rows:
+            top = max(rows, key=lambda r: r["silhouette"])
+            res[name] = {k: v for k, v in top.items() if k != "labels"}
+            if name == "kmeans":
+                best = top["labels"]
+    return res, best
+
+
+# ----------------------------------------------------------------------------- supervised (fold-local)
+def metrics(y, prob, thr=0.5):
+    from sklearn.metrics import (accuracy_score, average_precision_score, balanced_accuracy_score, confusion_matrix,
+                                 f1_score, precision_score, recall_score, roc_auc_score)
+    pred = (prob >= thr).astype(int)
+    return dict(accuracy=accuracy_score(y, pred), balanced_accuracy=balanced_accuracy_score(y, pred),
+                precision=precision_score(y, pred, zero_division=0), recall=recall_score(y, pred, zero_division=0),
+                f1=f1_score(y, pred, zero_division=0), roc_auc=roc_auc_score(y, prob), pr_auc=average_precision_score(y, prob),
+                positives=int(y.sum()), n=len(y), confusion_matrix=confusion_matrix(y, pred, labels=[0, 1]).tolist())
+
+
+def evaluate(rows, ev_by_sample, seed=42):
+    """Leave-one-industry-out. Industry (not target quarter) is the group so a control company never sits in both
+    train and test, and cases sharing an industry are held out together."""
+    from sklearn.cluster import KMeans
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.dummy import DummyClassifier
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import LeaveOneGroupOut
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.svm import SVC
+
+    use = [r for r in rows if r["eligible"]]
+    groups = np.array([r["industry"] or r["ticker"] for r in use])
+    ok = [g for g in set(groups) if {r["y"] for r, gg in zip(use, groups) if gg == g} == {0, 1}]
+    if len(ok) < 3:
+        return {"blocked": f"{len(ok)} industry groups with both a positive and a control and complete coverage; need >=3"}
+    keep = np.isin(groups, ok)
+    use = [r for r, k in zip(use, keep) if k]
+    groups = groups[keep]
+    y = np.array([r["y"] for r in use])
+    txt_cols = [c for c in use[0] if c in t.FIELDS or re.match(r"w\d+_", c)]
+    fin_cols = [c for c in use[0] if c.startswith("fin_") and c != "fin_period"]
+    docs = [" ".join(clean_title(e) for e in ev_by_sample[(r["ticker"], r["target_quarter"])]) for r in use]
+    mat = lambda cols: np.array([[num(r[c]) for c in cols] for r in use])
+    sets = {"text_event": (mat(txt_cols), False), "text_event_cluster": (mat(txt_cols), True)}
+    if fin_cols and np.isfinite(mat(fin_cols)).any():
+        sets["financial"] = (mat(fin_cols), False)
+        sets["financial+text_event"] = (np.c_[mat(fin_cols), mat(txt_cols)], False)
+    models = {"dummy_prior": DummyClassifier(strategy="prior"),
+              "logreg_l2": LogisticRegression(C=.2, class_weight="balanced", max_iter=2000),
+              "svm_linear": SVC(C=.5, kernel="linear", class_weight="balanced"),
+              "random_forest": RandomForestClassifier(200, max_depth=3, min_samples_leaf=2, class_weight="balanced", random_state=seed)}
+    out = {"groups": sorted(ok), "n": len(y), "positives": int(y.sum()), "imbalance": "class_weight only (SMOTE not used)", "results": {}}
+    for sname, (X, cluster) in sets.items():
+        for mname, model in models.items():
+            if mname == "dummy_prior" and sname != "text_event":
+                continue
+            oof = np.zeros(len(y))
+            for tr, te in LeaveOneGroupOut().split(X, y, groups):
+                if len(set(y[tr])) < 2:
+                    oof[te] = y[tr].mean()
+                    continue
+                prep = make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True), StandardScaler()).fit(X[tr])
+                A, B = prep.transform(X[tr]), prep.transform(X[te])
+                if cluster:  # fold-local text clustering: fit on training samples' documents only
+                    vec = TfidfVectorizer(analyzer="char", ngram_range=(2, 3), min_df=2, sublinear_tf=True)
+                    U = vec.fit_transform([docs[i] for i in tr])
+                    if U.shape[1] >= 3:
+                        svd = TruncatedSVD(n_components=min(10, U.shape[1] - 1, len(tr) - 1), random_state=seed).fit(U)
+                        km = KMeans(min(4, len(tr)), n_init=10, random_state=seed).fit(svd.transform(U))
+                        f = lambda idx: km.transform(svd.transform(vec.transform([docs[i] for i in idx])))
+                        A, B = np.c_[A, f(tr)], np.c_[B, f(te)]
+                m = model.__class__(**model.get_params()).fit(A, y[tr])
+                oof[te] = m.predict_proba(B)[:, 1] if hasattr(m, "predict_proba") else 1 / (1 + np.exp(-np.clip(m.decision_function(B), -50, 50)))
+            out["results"][f"{sname}|{mname}"] = metrics(y, oof)
+    return out
+
+
+# ----------------------------------------------------------------------------- driver
+def write_csv(path, rows):
+    if not rows:
+        return
+    cols = list(dict.fromkeys(k for r in rows for k in r))
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, cols)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def run(cohort, events, status, fin, out: Path, months=24):
+    out.mkdir(parents=True, exist_ok=True)
+    rows, evs, panel = [], {}, []
+    for s in cohort:
+        row, ev = sample_row(s, events, fin, status, months)
+        rows.append(row)
+        evs[(s["ticker"], s["target_quarter"])] = ev
+        panel += monthly_panel(s, events, status, months)
+    docs, owners = [], []
+    for k, ev in evs.items():
+        for e in ev:
+            docs.append(clean_title(e))
+            owners.append(k)
+    cl, labels = cluster_report(docs)
+    if labels:
+        write_csv(out / "event_clusters.csv", [dict(ticker=o[0], target_quarter=o[1], cluster=l, text=d) for o, l, d in zip(owners, labels, docs)])
+    report = dict(scope=f"{len(rows)} samples ({sum(r['y'] for r in rows)} positive), window {months} months, as-of cutoff enforced",
+                  eligible_samples=sum(r["eligible"] for r in rows), events_used=len(docs),
+                  clustering=cl, supervised=evaluate(rows, evs), training_ready=False,
+                  caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
+                           "Controls are provisional zeros; Y labels of controls are not verified.",
+                           "Financial columns use statutory-deadline availability, not verified filed_at."])
+    write_csv(out / "samples_features.csv", rows)
+    write_csv(out / "panel_monthly.csv", panel)
+    (out / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=float), encoding="utf-8")
+    return report
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    g = a.add_mutually_exclusive_group(required=True)
+    g.add_argument("--fresh")
+    g.add_argument("--curated")
+    a.add_argument("--financials")
+    a.add_argument("--out", default="data/mining")
+    a.add_argument("--months", type=int, default=24)
+    x = a.parse_args()
+    cohort, events, status = load_fresh(Path(x.fresh)) if x.fresh else load_curated(Path(x.curated))
+    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months), ensure_ascii=False, indent=2, default=float))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,70 @@
+"""Synthetic fixtures only: these check rules and plumbing, never produce research results."""
+import random
+from datetime import datetime, timedelta
+
+import numpy as np
+
+from app.services import temporal_research_pipeline as p
+from scripts import temporal_mining as m
+from scripts.temporal_backfill import quarter_cutoff
+
+
+def ev(code, day, title, source="mops"):
+    return m.to_event(source, code, title, "", p.published(day, "09:00:00"), "https://mops.twse.com.tw/x")
+
+
+def test_filing_deadlines_and_lookahead():
+    cut = quarter_cutoff("2021Q4")  # 2021-09-30 23:59:59.999999
+    assert m.filing_deadline("2021Q2").isoformat() == "2021-08-14"
+    assert m.usable_period("2021Q2", cut)
+    assert not m.usable_period("2021Q3", cut)       # due 2021-11-14: look-ahead
+    assert m.filing_deadline("2020Q4").isoformat() == "2021-03-31"
+    assert m.usable_period("2020Q4", cut)
+    assert not m.usable_period("2020Q4", quarter_cutoff("2021Q1"))  # cutoff 2020-12-31 -> not yet
+
+
+def test_events_after_cutoff_and_before_window_are_dropped():
+    cut = quarter_cutoff("2021Q4")
+    events = [ev("8084", "2021-09-30", "更正營收"), ev("8084", "2021-10-01", "更正之後"), ev("8084", "2019-09-30", "太早")]
+    kept = m.window_events(events, cut, 24)
+    assert [e["title"] for e in kept] == ["更正營收"]
+
+
+def test_financial_asof_uses_only_filed_quarters_and_keeps_nan():
+    rows = [dict(code="8084", period="2021Q2", M_Score="-2.0", F_Score="1"), dict(code="8084", period="2021Q3", M_Score="9", F_Score="9")]
+    out = m.financial_asof(rows, quarter_cutoff("2021Q4"))
+    assert out["fin_period"] == "2021Q2" and out["fin_M_Score"] == -2.0
+    assert np.isnan(out["fin_DSRI"])  # missing stays NaN, never 0
+
+
+def test_clustering_blocks_on_tiny_corpus():
+    res, labels = m.cluster_report(["a", "b"])
+    assert "blocked" in res and labels is None
+
+
+def test_supervised_blocked_when_coverage_incomplete():
+    rows = [dict(ticker="1", target_quarter="2021Q4", y=1, industry="A", eligible=False)]
+    assert "blocked" in m.evaluate(rows, {})
+
+
+def test_supervised_path_runs_on_synthetic_data(tmp_path):
+    random.seed(1)
+    words = ["更正", "訂單", "增資", "法說會", "股利", "子公司", "營收", "存貨"]
+    cohort, events, status = [], {}, {}
+    n = 0
+    for ind in "ABCD":
+        for k in range(5):
+            n += 1
+            code = f"{1000 + n}"
+            y = int(k == 0)
+            cohort.append(dict(ticker=code, target_quarter="2021Q4", y=str(y), industry=ind))
+            for y_ in (2019, 2020, 2021):
+                status[f"mops:{code}:{y_}"] = "parsed_unreconciled"
+            events[code] = [ev(code, (datetime(2020, 1, 1) + timedelta(days=random.randint(0, 600))).date().isoformat(),
+                               random.choice(words) + random.choice(words) + ("虧損" if y else "")) for _ in range(30)]
+    report = m.run(cohort, events, status, {}, tmp_path)
+    assert report["eligible_samples"] == 20
+    res = report["supervised"]["results"]
+    assert "text_event|logreg_l2" in res and "text_event_cluster|random_forest" in res
+    assert 0 <= res["text_event|logreg_l2"]["roc_auc"] <= 1
+    assert (tmp_path / "samples_features.csv").exists() and (tmp_path / "panel_monthly.csv").exists()
