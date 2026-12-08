@@ -9,6 +9,9 @@ import re
 import sqlite3
 import unicodedata
 from collections import Counter, defaultdict
+from functools import lru_cache
+import tempfile
+import time
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -241,7 +244,7 @@ def refresh_daily(store, ticker):
     return out
 
 
-def mops_rows(markup, ticker, month):
+def mops_rows(markup, ticker, month, *, annual_listing=False):
     """Month-scoped parse; fail rather than turn source failures into zero events."""
     if _is_blocked_by_source_text(markup):
         raise ValueError("MOPS blocked")
@@ -281,7 +284,7 @@ def mops_rows(markup, ticker, month):
         raise ValueError("unrecognized MOPS listing")
     paging = bool(re.search(r"下一頁|下頁|goPage\s*\(|chgPage\s*\(|changePage\s*\(", markup, re.I))
     # Historical listing completeness is not asserted when pagination or malformed rows appear.
-    return records, ("partial" if paging or rejected or outside or not records else "listing_parsed")
+    return records, ("partial" if paging or rejected or (outside and not annual_listing) or not records else "listing_parsed")
 
 
 def backfill_month(store, ticker, month):
@@ -292,12 +295,72 @@ def backfill_month(store, ticker, month):
         params = {**_material_event_query_params(ticker, year=int(month[:4])), "month": str(int(month[5:]))}
         markup = _mops_request(MOPS_MATERIAL_LISTING_URL, params=params, timeout_seconds=25)
         rows, status = mops_rows(markup, ticker, month)
+        sha, locator = archive_raw(markup.encode(), "mops")
+        for row in rows:
+            row["raw_archive_sha256"], row["raw_archive_locator"] = sha, locator
         store.put("events", rows)
         return coverage(store, ticker, "mops", month, status, len(rows),
                         "Listing headlines; full detail and completeness need validation.",
                         hashlib.sha256(markup.encode()).hexdigest())
     except Exception as exc:
         return coverage(store, ticker, "mops", month, "failed", 0, type(exc).__name__)
+
+
+
+def archive_raw(raw, source):
+    """Content-addressed raw bytes. Local disk in research worker; optional GCS for production."""
+    sha=hashlib.sha256(raw).hexdigest()
+    bucket=os.getenv("TEMPORAL_RAW_GCS_BUCKET","").strip()
+    key=f"temporal_raw/v1/{source}/{sha}"
+    if bucket:
+        from google.cloud import storage
+        blob=storage.Client(project=os.getenv("GOOGLE_CLOUD_PROJECT") or None).bucket(bucket).blob(key)
+        from google.api_core.exceptions import PreconditionFailed
+        try:
+            blob.upload_from_string(raw,if_generation_match=0)
+        except PreconditionFailed:
+            pass
+        return sha,f"gs://{bucket}/{key}"
+    if os.getenv("APP_ENV","").lower()=="production":
+        raise RuntimeError("TEMPORAL_RAW_GCS_BUCKET required for durable production archive")
+    root=Path(os.getenv("TEMPORAL_RAW_DIR","./data/temporal_raw"))
+    target=root/source/sha
+    target.parent.mkdir(parents=True,exist_ok=True)
+    if not target.exists():
+        with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as handle:
+            handle.write(raw)
+            temp=handle.name
+        os.replace(temp,target)
+    return sha,str(target)
+
+
+def backfill_year(store,ticker,year):
+    """One year listing per company, distributed to requested calendar months.
+
+    Coverage remains explicitly partial when pagination or malformed rows occur.
+    No empty month is called complete without an independent count reconciliation.
+    """
+    ticker_check(ticker)
+    if not 2013<=year<=datetime.now(TZ).year:
+        raise ValueError("unsupported year")
+    months=[f"{year}-{m:02d}" for m in range(1,13)
+            if f"{year}-{m:02d}"<=datetime.now(TZ).strftime("%Y-%m")]
+    try:
+        params={**_material_event_query_params(ticker,year=year),"month":"","b_date":"","e_date":""}
+        markup=_mops_request(MOPS_MATERIAL_LISTING_URL,params=params,timeout_seconds=25)
+        sha,locator=archive_raw(markup.encode(),"mops")
+        results=[]
+        for month in months:
+            rows,status=mops_rows(markup,ticker,month,annual_listing=True)
+            for row in rows:
+                row["raw_archive_sha256"]=sha
+                row["raw_archive_locator"]=locator
+            store.put("events",rows)
+            results.append(coverage(store,ticker,"mops",month,status,len(rows),
+                        "Year listing; headline-only; historical count not reconciled.",sha))
+        return results
+    except Exception as exc:
+        return [coverage(store,ticker,"mops",month,"failed",0,type(exc).__name__) for month in months]
 
 
 def rss_rows(raw, ticker, aliases):
@@ -390,6 +453,7 @@ def build_features(store, ticker, cutoff, months=24):
     cov = store.read("coverage",ticker)
     # Detect conflicts only using observations available at each time step.
     conflicts = set()
+    from app.services.temporal_text_features import features_asof
     timeline = []
     for month in keys:
         period_events = [e for e in events if aware(e["published_at"]).astimezone(TZ).strftime("%Y-%m")==month]
@@ -424,11 +488,12 @@ def build_features(store, ticker, cutoff, months=24):
                          "official_count_observed":sum(e["source"] in OFFICIAL for e in unique.values()),
                          "news_count_observed":sum(e["source"] not in OFFICIAL for e in unique.values()),
                          "topic_counts_observed":{t:counts[t] for t in TOPICS},
+                         "text_features": features_asof(events,edge),
                          "financial_indicators": calculate_archived_indicators(ticker,available),
                          "financial_facts":[{"metric":f["metric"],"value":f["value"],"unit":f["unit"],
                              "period":f["period"],"filed_at":f["filed_at"],"archive_sha256":f["archive_sha256"]}
                              for f in latest.values()]})
-    return {"ticker":ticker,"cutoff":cutoff.isoformat(),"schema_version":"temporal-v1",
+    return {"ticker":ticker,"cutoff":cutoff.isoformat(),"schema_version":"temporal-v2",
             "timeline":timeline,"conflicting_fact_keys":sorted(conflicts),
             "training_ready":False,
             "limitations":["Observed counts are lower bounds until coverage is independently reconciled.",
