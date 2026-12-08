@@ -51,3 +51,21 @@ DATASTORE_BACKEND=firestore 時使用獨立 fintrust_temporal_*_v1 collections�
     python -m pytest tests/test_temporal_research_pipeline.py -q
 
 測試涵蓋公告時間、日期轉換、歷史月份、去重、缺漏、版本限制與未來資料排除。測試為合成 fixture，不是實際 API 回補驗收。需在有網路的開發環境與既有 CASES runtime 執行，並用實際來源驗證涵蓋率後，才可進入模型訓練及部署。
+
+## 資料集 Job API（收集 → 清洗／特徵 → 集群與評估）
+
+前綴 `/api/v1/research/temporal/dataset`，同樣需要 `X-Ingestion-Token`。一次只允許一個 job（MOPS 需慢速輪詢）。
+
+    POST /jobs   {"samples":[{"ticker":"8084","target_quarter":"2021Q4","y":1,"industry":"29"},
+                             {"ticker":"8096","target_quarter":"2021Q4","y":0,"industry":"29"}],
+                  "months":24,"collect":true,"max_requests":100,"sleep_seconds":2,
+                  "financials":[{"code":"8084","period":"2021Q2","M_Score":"-1.57","F_Score":"0.88"}]}
+    GET  /jobs/{id}            # state: queued|collecting|mining|done|failed；done 時含 report
+    GET  /jobs/{id}/samples    # 每個公司×預測季度的特徵列
+
+流程：`collect`（沿用 temporal_dataset.collect，年度批次、限速、連續失敗停止）→ `scripts/temporal_mining`
+（截止日內 24 個月事件、八項文字特徵、30/90/180/365 天窗口與 12 類事件計數、法定申報期限內的財務特徵、
+事件集群、留一產業交叉驗證，標準化／TF-IDF／SVD／KMeans 皆只在訓練折內 fit）。
+y=1 只接受固定八案例及其首次涉案季度；其餘需明確標 0，且為暫定對照。監督式分數只有在 ≥3 個產業同時有正例與
+對照、且 MOPS 窗口覆蓋完整時才產生，否則 report.supervised 為 blocked。結果為研究報告，training_ready 恆為 false，
+不會部署成線上預測模型。Cloud Run 請用 DATASTORE_BACKEND=firestore 並啟用 CPU always allocated（背景執行緒）。

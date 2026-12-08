@@ -13,7 +13,10 @@ from scripts.temporal_backfill import quarter_cutoff
 
 def load_candidates(path):
     raw=json.loads(Path(path).read_text(encoding="utf-8"))
-    rows=raw.get("samples",[]) if isinstance(raw,dict) else raw
+    return validate_candidates(raw.get("samples",[]) if isinstance(raw,dict) else raw)
+
+
+def validate_candidates(rows):
     seen=set()
     for row in rows:
         p.ticker_check(row["ticker"])

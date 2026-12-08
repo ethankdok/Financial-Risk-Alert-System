@@ -85,6 +85,36 @@ def load_curated(path: Path):
     return cohort, events, {}
 
 
+def as_cov(status):
+    """Coverage lookup: callable(ticker, months)->list of statuses. A dict keyed 'mops:<code>:<year>' (downloader
+    output) is wrapped; the research Store provides a per-month callable (see store_loader)."""
+    if callable(status):
+        return status
+    return lambda ticker, months: [status.get(f"mops:{ticker}:{y}", "not_collected") for y in sorted({int(m[:4]) for m in months})]
+
+
+def store_loader(store, samples):
+    """Cohort/events/coverage straight from the API's research Store (same data the /research/temporal endpoints fill)."""
+    events, latest = {}, {}
+    for tk in sorted({s["ticker"] for s in samples}):
+        events[tk] = store.read("events", tk)
+        cov = {}
+        for c in sorted(store.read("coverage", tk), key=lambda c: c["checked_at"]):
+            if c["source"] == "mops":
+                cov[c["window"]] = c["status"]
+        latest[tk] = cov
+    cohort = [dict(ticker=s["ticker"], target_quarter=s["target_quarter"], y=str(s["y"]), industry=s.get("industry") or "")
+              for s in samples if s.get("y") in (0, 1)]
+    return cohort, events, (lambda tk, months: [latest.get(tk, {}).get(m, "not_collected") for m in months])
+
+
+def financials_from_rows(rows):
+    out: dict[str, list] = {}
+    for r in rows or []:
+        out.setdefault(str(r["code"]), []).append({k: str(v) for k, v in r.items()})
+    return out
+
+
 def load_financials(path):
     if not path:
         return {}
@@ -125,8 +155,7 @@ def financial_asof(rows, cutoff):
 def sample_row(s, events, fin, status, months=24):
     cutoff = quarter_cutoff(s["target_quarter"])
     ev = window_events(events.get(s["ticker"], []), cutoff, months)
-    years = sorted({int(m[:4]) for m in p.month_starts(cutoff, months)})
-    cov = [status.get(f"mops:{s['ticker']}:{y}", "not_collected") for y in years]
+    cov = as_cov(status)(s["ticker"], p.month_starts(cutoff, months))
     row = dict(ticker=s["ticker"], target_quarter=s["target_quarter"], y=int(s["y"]), industry=s.get("industry", ""),
                cutoff=cutoff.isoformat(), n_events=len(ev), source_coverage="|".join(cov),
                eligible=bool(ev) and bool(cov) and all(c in OK_STATUS for c in cov))
@@ -153,7 +182,7 @@ def monthly_panel(s, events, status, months=24):
         a = t.features_asof(t.dedup(allv), edge)
         c = Counter(x for e in inm for x in e["topics"])
         out.append(dict(ticker=s["ticker"], target_quarter=s["target_quarter"], month=m, events_in_month=len(inm),
-                        mops_year_status=status.get(f"mops:{s['ticker']}:{y}", "not_collected"),
+                        mops_status=as_cov(status)(s["ticker"], [m])[0],
                         **{k: a[k] for k in t.FIELDS}, **{f"topic_{k}": c[k] for k in TOPICS}))
     return out
 
