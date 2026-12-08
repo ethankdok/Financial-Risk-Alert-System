@@ -1,0 +1,58 @@
+name: Temporal research validation
+on:
+  push:
+    branches:
+      - feature/fintrust-temporal-data-pipeline-20261208
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: fintrust_backend
+    env:
+      DATASTORE_BACKEND: sqlite
+      APP_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt pytest
+      - run: python -m compileall -q app/services/temporal_research_pipeline.py app/services/temporal_text_features.py app/routers/temporal_research.py scripts/temporal_dataset.py scripts/temporal_industry_universe.py
+      - run: python -m pytest tests/test_temporal_research_pipeline.py tests/test_temporal_features_and_universe.py -q
+      - name: Validate committed candidate dataset
+        run: |
+          python - <<'PY'
+          import csv,json
+          from pathlib import Path
+          root=Path('research')
+          source=[json.loads(x) for x in (root/'curated_event_candidates.jsonl').read_text().splitlines()]
+          assert len(source)==120
+          for name,size in [('monthly',192),('quarterly',64)]:
+              rows=list(csv.DictReader((root/f'curated_{name}_candidate_features.csv').open()))
+              assert len(rows)==size
+              assert sum(int(r['observed_records']) for r in rows)==120
+              assert all(r['training_ready']=='false' for r in rows)
+          PY
+      - name: Bounded official-source probe
+        run: |
+          python - <<'PY'
+          from app.services import temporal_research_pipeline as p
+          import json
+          from pathlib import Path
+          store=p.Store('data/temporal_probe.sqlite3')
+          results=p.refresh_daily(store,'8084')
+          results.append(p.backfill_month(store,'8084','2021-09'))
+          Path('data/temporal_probe_report.json').write_text(json.dumps(results,ensure_ascii=False,indent=2))
+          for r in results: print(r['source'],r['status'],r['count'])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: temporal-validation
+          path: fintrust_backend/data/temporal_probe_report.json
+          if-no-files-found: ignore
