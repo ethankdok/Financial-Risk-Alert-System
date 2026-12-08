@@ -80,3 +80,14 @@ def test_snapshot_only_sources_rejected_and_other_sources_ignored(tmp_path):
     assert rep["unused_sources"] == ["cna_rss"]
     row = m.sample_row(cohort[0], events, {}, {}, 24, ("mops",))[0]
     assert row["n_events"] == 1 and row["src_cna_rss_events"] == 1 and row["src_mops_events"] == 1
+
+
+def test_gdelt_columns_added_without_changing_eligibility():
+    from scripts import gdelt_features as g
+    s = dict(ticker="8084", target_quarter="2021Q4", y="1", industry="29")
+    events = {"8084": [ev("8084", "2021-08-01", "更正營收")]}
+    status = {f"mops:8084:{y}": "parsed_unreconciled" for y in (2019, 2020, 2021)}
+    gd = {"8084": [dict(ts=datetime.fromisoformat("2021-09-01T00:00:00+08:00"), domain="a.com", tone=-3.0, pos=1.0, neg=4.0, polarity=5.0)]}
+    base, _ = m.sample_row(s, events, {}, status)
+    with_gd, _ = m.sample_row(s, events, {}, status, gdelt=gd)
+    assert with_gd["gd_w90_n"] == 1 and with_gd["eligible"] == base["eligible"] and "gd_w90_n" not in base

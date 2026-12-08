@@ -27,6 +27,7 @@ import numpy as np
 
 from app.services import temporal_research_pipeline as p
 from app.services import temporal_text_features as t
+from scripts.gdelt_features import gdelt_asof, load_gdelt
 from scripts.temporal_backfill import quarter_cutoff
 
 TZ = p.TZ
@@ -156,7 +157,7 @@ def financial_asof(rows, cutoff):
     return out
 
 
-def sample_row(s, events, fin, status, months=24, sources=("mops",)):
+def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None):
     cutoff = quarter_cutoff(s["target_quarter"])
     every = window_events(events.get(s["ticker"], []), cutoff, months)
     ev = [e for e in every if e["source"] in sources]
@@ -177,6 +178,8 @@ def sample_row(s, events, fin, status, months=24, sources=("mops",)):
         c = Counter(x for e in w for x in e["topics"])
         row.update({f"w{days}_topic_{k}": c[k] for k in TOPICS})
     row.update(financial_asof(fin.get(s["ticker"], []), cutoff))
+    if gdelt is not None:  # numeric tone only; never changes eligibility, which stays decided by MOPS coverage
+        row.update(gdelt_asof(gdelt.get(s["ticker"], []), cutoff, months))
     return row, ev
 
 
@@ -268,7 +271,11 @@ def evaluate(rows, ev_by_sample, seed=42):
     fin_cols = [c for c in use[0] if c.startswith("fin_") and c != "fin_period"]
     docs = [" ".join(clean_title(e) for e in ev_by_sample[(r["ticker"], r["target_quarter"])]) for r in use]
     mat = lambda cols: np.array([[num(r[c]) for c in cols] for r in use])
+    gd_cols = [c for c in use[0] if c.startswith("gd_") and c != "gd_total_n"]
     sets = {"text_event": (mat(txt_cols), False), "text_event_cluster": (mat(txt_cols), True)}
+    if gd_cols and np.isfinite(mat(gd_cols)).any():
+        sets["gdelt_tone"] = (mat(gd_cols), False)
+        sets["text_event+gdelt_tone"] = (np.c_[mat(txt_cols), mat(gd_cols)], False)
     if fin_cols and np.isfinite(mat(fin_cols)).any():
         sets["financial"] = (mat(fin_cols), False)
         sets["financial+text_event"] = (np.c_[mat(fin_cols), mat(txt_cols)], False)
@@ -313,7 +320,7 @@ def write_csv(path, rows):
         w.writerows(rows)
 
 
-def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",)):
+def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None):
     bad = set(sources) & SNAPSHOT_ONLY_SOURCES
     if bad or not set(sources) <= HISTORICAL_SOURCES | SNAPSHOT_ONLY_SOURCES:
         raise ValueError(f"sources {sorted(bad) or sorted(set(sources) - HISTORICAL_SOURCES)} cannot be used as training features: "
@@ -321,7 +328,7 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",)):
     out.mkdir(parents=True, exist_ok=True)
     rows, evs, panel = [], {}, []
     for s in cohort:
-        row, ev = sample_row(s, events, fin, status, months, tuple(sources))
+        row, ev = sample_row(s, events, fin, status, months, tuple(sources), gdelt)
         rows.append(row)
         evs[(s["ticker"], s["target_quarter"])] = ev
         panel += monthly_panel(s, events, status, months, tuple(sources))
@@ -334,14 +341,15 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",)):
     if labels:
         write_csv(out / "event_clusters.csv", [dict(ticker=o[0], target_quarter=o[1], cluster=l, text=d) for o, l, d in zip(owners, labels, docs)])
     seen = Counter(e["source"] for es in events.values() for e in es)
-    report = dict(feature_sources=list(sources), sources_seen_in_store=dict(seen),
+    report = dict(feature_sources=list(sources) + (["gdelt_gkg"] if gdelt else []), sources_seen_in_store=dict(seen),
                   unused_sources=sorted(set(seen) - set(sources)),
                   scope=f"{len(rows)} samples ({sum(r['y'] for r in rows)} positive), window {months} months, as-of cutoff enforced",
                   eligible_samples=sum(r["eligible"] for r in rows), events_used=len(docs),
                   clustering=cl, supervised=evaluate(rows, evs), training_ready=False,
                   caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
                            "Controls are provisional zeros; Y labels of controls are not verified.",
-                           "Financial columns use statutory-deadline availability, not verified filed_at."])
+                           "Financial columns use statutory-deadline availability, not verified filed_at.",
+                           "GDELT columns (gd_*) are numeric tone of English-organisation-name matches; counts are lower bounds."])
     write_csv(out / "samples_features.csv", rows)
     write_csv(out / "panel_monthly.csv", panel)
     (out / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=float), encoding="utf-8")
@@ -356,11 +364,15 @@ def main():
     a.add_argument("--financials")
     a.add_argument("--out", default="data/mining")
     a.add_argument("--months", type=int, default=24)
+    a.add_argument("--gdelt", action="store_true", help="add GDELT tone features from <fresh>/gdelt_news_candidates.jsonl (needs --fresh)")
     a.add_argument("--sources", help="comma list of event sources used as features (default: mops; curated for --curated)")
     x = a.parse_args()
     sources = tuple((x.sources or ("curated" if x.curated else "mops")).split(","))
     cohort, events, status = load_fresh(Path(x.fresh)) if x.fresh else load_curated(Path(x.curated))
-    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources), ensure_ascii=False, indent=2, default=float))
+    gd = load_gdelt(Path(x.fresh)) if (x.gdelt and x.fresh) else None
+    if x.gdelt and not gd:
+        raise SystemExit("--gdelt given but no usable <fresh>/gdelt_news_candidates.jsonl rows; run download_news.py --execute first")
+    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd), ensure_ascii=False, indent=2, default=float))
 
 
 if __name__ == "__main__":

@@ -69,3 +69,12 @@ DATASTORE_BACKEND=firestore 時使用獨立 fintrust_temporal_*_v1 collections�
 y=1 只接受固定八案例及其首次涉案季度；其餘需明確標 0，且為暫定對照。監督式分數只有在 ≥3 個產業同時有正例與
 對照、且 MOPS 窗口覆蓋完整時才產生，否則 report.supervised 為 blocked。結果為研究報告，training_ready 恆為 false，
 不會部署成線上預測模型。Cloud Run 請用 DATASTORE_BACKEND=firestore 並啟用 CPU always allocated（背景執行緒）。
+
+## GDELT tone features (numeric only)
+
+`research/fresh_downloader/download_news.py --execute` writes `gdelt_news_candidates.jsonl` (metadata and GKG `V2Tone`,
+no article text). `scripts/gdelt_features.py` turns it into as-of columns `gd_w{30,90,180,365}_{n,domains,neg_share,mean_tone,mean_pos,mean_neg,mean_polarity}`.
+Use `python -m scripts.temporal_mining --fresh DIR --gdelt ...`, or `"use_gdelt": true` in the job API with the server env
+`FINTRUST_FRESH_ROOT` pointing at the folder (a client never supplies a path). GDELT never changes sample eligibility
+(MOPS coverage still decides). Counts are lower bounds: matching uses reviewed English organisation aliases, so small caps may
+have no articles, and a window with no articles has count 0 but tone NaN (not observed, not neutral).

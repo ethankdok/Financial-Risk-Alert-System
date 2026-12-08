@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from app.routers.financial import require_ingestion_token
 from app.services import temporal_research_pipeline as p
+from scripts import gdelt_features as gdelt
 from scripts import temporal_dataset as td
 from scripts import temporal_mining as tm
 
@@ -48,6 +49,8 @@ class JobRequest(BaseModel):
     sleep_seconds: float = Field(2.0, ge=1.0, le=30.0)
     retry_partial: bool = False
     sources: list[str] = Field(["mops"], description="event sources used as FEATURES; only sources with a queryable history (train/serve parity)")
+    use_gdelt: bool = Field(False, description="add numeric GDELT tone features from the server-side folder FINTRUST_FRESH_ROOT "
+                                              "(gdelt_news_candidates.jsonl); a client never supplies a path")
     financials: list[dict[str, Any]] | None = Field(
         default=None, max_length=20000,
         description="optional rows (code, period, M_Score, F_Score, DSRI...) from the verified iXBRL pipeline")
@@ -72,7 +75,8 @@ def _run(job_id: str, req: JobRequest, samples: list[dict]):
         _write(job_id, state="mining", collection=collected)
         cohort, events, cov = tm.store_loader(store, samples)
         out = _dir() / job_id
-        report = tm.run(cohort, events, cov, tm.financials_from_rows(req.financials), out, req.months, req.sources)
+        gd = gdelt.load_gdelt(Path(os.environ["FINTRUST_FRESH_ROOT"])) if req.use_gdelt else None
+        report = tm.run(cohort, events, cov, tm.financials_from_rows(req.financials), out, req.months, req.sources, gd)
         _write(job_id, state="done", report=report, output_dir=str(out))
     except Exception as exc:  # job state must never stay "running" after a crash
         _write(job_id, state="failed", error=f"{type(exc).__name__}: {str(exc)[:300]}")
@@ -85,6 +89,9 @@ def start_job(req: JobRequest):
     if not set(req.sources) <= tm.HISTORICAL_SOURCES:
         raise HTTPException(422, f"sources must be within {sorted(tm.HISTORICAL_SOURCES)}; snapshot-only feeds "
                                  f"{sorted(tm.SNAPSHOT_ONLY_SOURCES)} have no history and cannot feed training features")
+    if req.use_gdelt and not (os.environ.get("FINTRUST_FRESH_ROOT") and
+                              (Path(os.environ["FINTRUST_FRESH_ROOT"]) / "gdelt_news_candidates.jsonl").is_file()):
+        raise HTTPException(422, "use_gdelt needs FINTRUST_FRESH_ROOT to point at a folder holding gdelt_news_candidates.jsonl")
     try:
         samples = td.validate_candidates([s.model_dump() for s in req.samples])
     except (ValueError, KeyError) as exc:

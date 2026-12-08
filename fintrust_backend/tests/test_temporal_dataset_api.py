@@ -80,3 +80,11 @@ def test_validation_and_single_job_guard(client):
     bad = c.post("/api/v1/research/temporal/dataset/jobs", json={"samples": [{"ticker": "8084", "target_quarter": "2021Q4", "y": 0}]})
     assert bad.status_code == 422                       # known case cannot be a control
     assert c.get("/api/v1/research/temporal/dataset/jobs/doesnotexist").status_code == 404
+
+
+def test_use_gdelt_needs_server_side_folder_never_a_client_path(client, monkeypatch):
+    c, _ = client
+    monkeypatch.delenv("FINTRUST_FRESH_ROOT", raising=False)
+    body = {"samples": [{"ticker": "8084", "target_quarter": "2021Q4", "y": 1, "industry": "29"}], "use_gdelt": True, "collect": False}
+    r = c.post("/api/v1/research/temporal/dataset/jobs", json=body)
+    assert r.status_code == 422 and "FINTRUST_FRESH_ROOT" in r.text
