@@ -1,0 +1,42 @@
+name: Temporal pilot actual data
+on:
+  push:
+    branches:
+      - feature/fintrust-temporal-data-pipeline-20261208
+    paths:
+      - '.github/workflows/temporal-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: fintrust_backend
+    env:
+      DATASTORE_BACKEND: sqlite
+      APP_ENV: test
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt pytest
+      - run: python -m scripts.temporal_pilot
+      - name: Package reproducible pilot
+        if: always()
+        run: |
+          mkdir -p data/pilot
+          cp scripts/temporal_pilot.py data/pilot/
+          cp app/services/temporal_text_features.py data/pilot/
+          cp app/services/temporal_research_pipeline.py data/pilot/
+          cp requirements.txt data/pilot/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FinTrust-temporal-pilot
+          path: fintrust_backend/data/pilot/
