@@ -47,6 +47,7 @@ class JobRequest(BaseModel):
     max_requests: int = Field(100, ge=1, le=500)
     sleep_seconds: float = Field(2.0, ge=1.0, le=30.0)
     retry_partial: bool = False
+    sources: list[str] = Field(["mops"], description="event sources used as FEATURES; only sources with a queryable history (train/serve parity)")
     financials: list[dict[str, Any]] | None = Field(
         default=None, max_length=20000,
         description="optional rows (code, period, M_Score, F_Score, DSRI...) from the verified iXBRL pipeline")
@@ -71,7 +72,7 @@ def _run(job_id: str, req: JobRequest, samples: list[dict]):
         _write(job_id, state="mining", collection=collected)
         cohort, events, cov = tm.store_loader(store, samples)
         out = _dir() / job_id
-        report = tm.run(cohort, events, cov, tm.financials_from_rows(req.financials), out, req.months)
+        report = tm.run(cohort, events, cov, tm.financials_from_rows(req.financials), out, req.months, req.sources)
         _write(job_id, state="done", report=report, output_dir=str(out))
     except Exception as exc:  # job state must never stay "running" after a crash
         _write(job_id, state="failed", error=f"{type(exc).__name__}: {str(exc)[:300]}")
@@ -81,6 +82,9 @@ def _run(job_id: str, req: JobRequest, samples: list[dict]):
 
 @router.post("/jobs", status_code=202)
 def start_job(req: JobRequest):
+    if not set(req.sources) <= tm.HISTORICAL_SOURCES:
+        raise HTTPException(422, f"sources must be within {sorted(tm.HISTORICAL_SOURCES)}; snapshot-only feeds "
+                                 f"{sorted(tm.SNAPSHOT_ONLY_SOURCES)} have no history and cannot feed training features")
     try:
         samples = td.validate_candidates([s.model_dump() for s in req.samples])
     except (ValueError, KeyError) as exc:

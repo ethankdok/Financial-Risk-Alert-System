@@ -30,6 +30,10 @@ from app.services import temporal_text_features as t
 from scripts.temporal_backfill import quarter_cutoff
 
 TZ = p.TZ
+# Train/serve parity: a feature may use a source only if that source can be queried for the whole historical window.
+# Daily snapshots (TWSE/TPEx today's list, CNA free RSS) have no archive, so they are excluded from training features.
+HISTORICAL_SOURCES = {"mops", "cna_licensed", "cnyes_licensed", "gdelt_gkg", "curated"}
+SNAPSHOT_ONLY_SOURCES = {"twse", "tpex", "cna_rss"}
 OK_STATUS = {"parsed_unreconciled", "explicit_empty", "listing_parsed", "source_reported_empty"}
 TOPICS = list(p.TOPICS)
 FIN_COLS = ["DSRI", "GMI", "AQI", "SGI", "DEPI", "SGAI", "LVGI", "TATA", "RSST", "CH_REC", "CH_INV", "SOFT_ASSETS",
@@ -152,13 +156,18 @@ def financial_asof(rows, cutoff):
     return out
 
 
-def sample_row(s, events, fin, status, months=24):
+def sample_row(s, events, fin, status, months=24, sources=("mops",)):
     cutoff = quarter_cutoff(s["target_quarter"])
-    ev = window_events(events.get(s["ticker"], []), cutoff, months)
+    every = window_events(events.get(s["ticker"], []), cutoff, months)
+    ev = [e for e in every if e["source"] in sources]
     cov = as_cov(status)(s["ticker"], p.month_starts(cutoff, months))
     row = dict(ticker=s["ticker"], target_quarter=s["target_quarter"], y=int(s["y"]), industry=s.get("industry", ""),
                cutoff=cutoff.isoformat(), n_events=len(ev), source_coverage="|".join(cov),
                eligible=bool(ev) and bool(cov) and all(c in OK_STATUS for c in cov))
+    for src in sorted({e["source"] for e in every} | set(sources)):  # visibility into what each source contributed
+        mo = {t.timestamp(e).strftime("%Y-%m") for e in every if e["source"] == src}
+        row[f"src_{src}_events"] = sum(e["source"] == src for e in every)
+        row[f"src_{src}_months_with_data"] = len(mo)
     asof = t.features_asof(ev, cutoff)
     row.update({k: asof[k] for k in t.FIELDS})
     for days in (30, 90, 180, 365):
@@ -171,9 +180,9 @@ def sample_row(s, events, fin, status, months=24):
     return row, ev
 
 
-def monthly_panel(s, events, status, months=24):
+def monthly_panel(s, events, status, months=24, sources=("mops",)):
     cutoff = quarter_cutoff(s["target_quarter"])
-    allv = [e for e in events.get(s["ticker"], []) if t.timestamp(e) <= cutoff.astimezone(TZ)]
+    allv = [e for e in events.get(s["ticker"], []) if e["source"] in sources and t.timestamp(e) <= cutoff.astimezone(TZ)]
     out = []
     for m in p.month_starts(cutoff, months):
         y, mo = int(m[:4]), int(m[5:])
@@ -304,14 +313,18 @@ def write_csv(path, rows):
         w.writerows(rows)
 
 
-def run(cohort, events, status, fin, out: Path, months=24):
+def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",)):
+    bad = set(sources) & SNAPSHOT_ONLY_SOURCES
+    if bad or not set(sources) <= HISTORICAL_SOURCES | SNAPSHOT_ONLY_SOURCES:
+        raise ValueError(f"sources {sorted(bad) or sorted(set(sources) - HISTORICAL_SOURCES)} cannot be used as training features: "
+                         "no queryable history, so training and live queries would see different data")
     out.mkdir(parents=True, exist_ok=True)
     rows, evs, panel = [], {}, []
     for s in cohort:
-        row, ev = sample_row(s, events, fin, status, months)
+        row, ev = sample_row(s, events, fin, status, months, tuple(sources))
         rows.append(row)
         evs[(s["ticker"], s["target_quarter"])] = ev
-        panel += monthly_panel(s, events, status, months)
+        panel += monthly_panel(s, events, status, months, tuple(sources))
     docs, owners = [], []
     for k, ev in evs.items():
         for e in ev:
@@ -320,7 +333,10 @@ def run(cohort, events, status, fin, out: Path, months=24):
     cl, labels = cluster_report(docs)
     if labels:
         write_csv(out / "event_clusters.csv", [dict(ticker=o[0], target_quarter=o[1], cluster=l, text=d) for o, l, d in zip(owners, labels, docs)])
-    report = dict(scope=f"{len(rows)} samples ({sum(r['y'] for r in rows)} positive), window {months} months, as-of cutoff enforced",
+    seen = Counter(e["source"] for es in events.values() for e in es)
+    report = dict(feature_sources=list(sources), sources_seen_in_store=dict(seen),
+                  unused_sources=sorted(set(seen) - set(sources)),
+                  scope=f"{len(rows)} samples ({sum(r['y'] for r in rows)} positive), window {months} months, as-of cutoff enforced",
                   eligible_samples=sum(r["eligible"] for r in rows), events_used=len(docs),
                   clustering=cl, supervised=evaluate(rows, evs), training_ready=False,
                   caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
@@ -340,9 +356,11 @@ def main():
     a.add_argument("--financials")
     a.add_argument("--out", default="data/mining")
     a.add_argument("--months", type=int, default=24)
+    a.add_argument("--sources", help="comma list of event sources used as features (default: mops; curated for --curated)")
     x = a.parse_args()
+    sources = tuple((x.sources or ("curated" if x.curated else "mops")).split(","))
     cohort, events, status = load_fresh(Path(x.fresh)) if x.fresh else load_curated(Path(x.curated))
-    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months), ensure_ascii=False, indent=2, default=float))
+    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources), ensure_ascii=False, indent=2, default=float))
 
 
 if __name__ == "__main__":

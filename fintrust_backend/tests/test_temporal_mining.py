@@ -68,3 +68,15 @@ def test_supervised_path_runs_on_synthetic_data(tmp_path):
     assert "text_event|logreg_l2" in res and "text_event_cluster|random_forest" in res
     assert 0 <= res["text_event|logreg_l2"]["roc_auc"] <= 1
     assert (tmp_path / "samples_features.csv").exists() and (tmp_path / "panel_monthly.csv").exists()
+
+
+def test_snapshot_only_sources_rejected_and_other_sources_ignored(tmp_path):
+    import pytest
+    cohort = [dict(ticker="8084", target_quarter="2021Q4", y="1", industry="")]
+    events = {"8084": [ev("8084", "2021-05-01", "更正營收"), ev("8084", "2021-05-02", "媒體報導", source="cna_rss")]}
+    with pytest.raises(ValueError):
+        m.run(cohort, events, {}, {}, tmp_path, 24, ("mops", "cna_rss"))
+    rep = m.run(cohort, events, {}, {}, tmp_path, 24, ("mops",))
+    assert rep["unused_sources"] == ["cna_rss"]
+    row = m.sample_row(cohort[0], events, {}, {}, 24, ("mops",))[0]
+    assert row["n_events"] == 1 and row["src_cna_rss_events"] == 1 and row["src_mops_events"] == 1
