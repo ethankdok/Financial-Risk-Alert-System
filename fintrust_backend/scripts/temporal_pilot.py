@@ -75,8 +75,8 @@ def main():
         history=store.read("coverage",s["ticker"])
         coverage={r["window"]:r["status"] for r in sorted(history,key=lambda x:x["checked_at"]) if r["source"]=="mops"}
         observed=[coverage.get(m,"missing") for m in months]
-        # Strict: no failed, partial or unknown months. Empty source response is not accepted.
-        eligible=all(x=="listing_parsed" for x in observed) and bool(events)
+        # Strict: no failed, partial or unknown months. Explicit official no-data response may be accepted; unrecognized empty pages are not.
+        eligible=all(x in {"listing_parsed","source_reported_empty"} for x in observed) and bool(events)
         rec={**s,"eligible":eligible,"coverage":dict(zip(months,observed)),"event_count":len(events)}
         features={}
         for n in (90,180,365):
