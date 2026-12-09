@@ -172,8 +172,10 @@ def financial_asof(rows, cutoff):
     return out
 
 
-def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None, body_cap=15):
-    cutoff = quarter_cutoff(s["target_quarter"])
+def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None, body_cap=15, cutoff=None):
+    """cutoff=None is the research rule (day before the target quarter). A live score passes an earlier cutoff (today), so the
+    very same feature code produces the row; only the window end moves."""
+    cutoff = cutoff or quarter_cutoff(s["target_quarter"])
     every = window_events(events.get(s["ticker"], []), cutoff, months)
     ev = [e for e in every if e["source"] in sources]
     cov = as_cov(status)(s["ticker"], p.month_starts(cutoff, months))

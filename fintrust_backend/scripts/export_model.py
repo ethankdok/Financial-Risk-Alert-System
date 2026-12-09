@@ -231,4 +231,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Run through the package name so the pickled Bundle is stored as scripts.export_model.Bundle, not __main__.Bundle.
+    from scripts.export_model import main as _main
+    _main()

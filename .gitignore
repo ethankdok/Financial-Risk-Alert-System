@@ -30,3 +30,9 @@ fintrust_backend/data/
 # Local backup files
 static/script_backup.js
 static/script_before_summary.js
+
+# Local research data and environments
+.venv*/
+fintrust_backend/fintrust_fresh/
+fintrust_backend/fintrust_live/
+*.patch
