@@ -18,3 +18,7 @@ scipy==1.17.0
 joblib==1.5.3
 lxml>=5,<7
 Flask>=3.0,<4.0
+
+requests>=2.32,<3
+beautifulsoup4>=4.12,<5
+xgboost>=2,<4
