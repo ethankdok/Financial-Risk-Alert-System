@@ -58,3 +58,19 @@ def company(ticker: str = PathParam(..., pattern=r"^\d{4,6}$")):
     if not rows:
         raise HTTPException(status_code=404, detail="No risk score for this company.")
     return dict(version=data["version"], disclaimer=DISCLAIMER, scores=rows)
+
+@router.get("/forecast/{ticker}")
+def forecast(ticker: str = PathParam(..., pattern=r"^\d{4,6}$")):
+    """Read batch-generated prospective rows; never fetch or score on request."""
+    try:
+        data = _read("forecast_scores.json")
+    except (OSError, ValueError):
+        raise HTTPException(status_code=503, detail="Forecast export unavailable.")
+    if not isinstance(data, dict) or not isinstance(data.get("scores"), list):
+        raise HTTPException(status_code=503, detail="Invalid forecast export.")
+    rows = [r for r in data["scores"] if isinstance(r, dict) and str(r.get("ticker")) == ticker
+            and r.get("analysis_mode") == "prospective"]
+    if not rows:
+        raise HTTPException(status_code=404, detail="No prospective forecast for this company.")
+    return dict(version=data.get("version"), generated_at=data.get("generated_at"),
+                index_basis=data.get("index_basis"), scores=rows)

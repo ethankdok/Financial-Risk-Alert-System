@@ -125,6 +125,14 @@ def create_research_blueprint(client: FinTrustClient | None = None):
             return invalid("Invalid ticker.")
         return forward(f"/risk/companies/{ticker}")
 
+    @blueprint.get("/api/research/risk/forecast/<ticker>")
+    def research_risk_forecast(ticker: str):
+        if not _TICKER.fullmatch(ticker):
+            return invalid("Invalid ticker.")
+        response = forward(f"/risk/forecast/{ticker}")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @blueprint.get("/api/research/runs/<run_id>")
     def research_run(run_id: str):
         if not _RUN_ID.fullmatch(run_id):
