@@ -68,7 +68,14 @@ def create_research_blueprint(client: FinTrustClient | None = None):
             # A missing upstream router is different from a company absent from an export.
             detail = exc.detail.get("detail") if isinstance(exc.detail, dict) else exc.detail
             if exc.status_code == 404 and (detail is None or detail == "Not Found"):
-                return respond({"success": False, "error": "Model not exported", "status_code": 503}, 503)
+                if path == "/risk/model-card":
+                    return respond({"success": False, "error": "Model not exported", "status_code": 503}, 503)
+                try:
+                    get_client().research_get("/risk/model-card")
+                except FinTrustClientError as card_error:
+                    if card_error.status_code in (404, 503):
+                        return respond({"success": False, "error": "Model not exported", "status_code": 503}, 503)
+                    return failure(card_error)
             return failure(exc)
 
     @blueprint.get("/api/research/risk/companies/<ticker>")
