@@ -103,7 +103,7 @@ class PublicFetcher:
             self.last_request[host] = time.monotonic()
 
 
-def clean_public_article_text(text, final_url):
+def clean_public_article_text(text, final_url, title=""):
     """Trim obvious site navigation around MoneyDJ article/announcement bodies.
 
     Conservative markers only. If no article marker is detected, keep the
@@ -118,6 +118,12 @@ def clean_public_article_text(text, final_url):
         start = min(starts)
         if start > 0 and start < 2500:
             text = text[start:].lstrip()
+    # An article's H1 heading can be more reliable than the page-wide extractor.
+    # Trim search navigation only when the exact heading occurs in the text.
+    if "新聞搜尋" in text[:180] and title:
+        pos = text.find(title.strip())
+        if 0 < pos < 2500:
+            text = text[pos:].lstrip()
     foot = text.rfind("推薦新聞")
     if foot > int(len(text) * 0.65):
         text = text[:foot].rstrip().rstrip("|").rstrip()
@@ -170,7 +176,7 @@ def process(item, fetcher, outdir, min_chars):
             result["status"] = "REDIRECT_ROBOTS_DISALLOWED"
             return result
         body, title, published = extract(res)
-        body = clean_public_article_text(body, res.url)
+        body = clean_public_article_text(body, res.url, title)
         if not published and (urlparse(res.url).hostname or "").endswith("moneydj.com"):
             # MoneyDJ's header sometimes carries a date while meta tags do not.
             header_date = re.search(r"MoneyDJ新聞\\s+(20\\d{2}-\\d{2}-\\d{2})", body[:180])
