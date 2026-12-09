@@ -42,23 +42,41 @@ function gauge(score){
   add("line",{x1:160,y1:144,x2:p[0],y2:p[1],stroke:"#193d50","stroke-width":4,"stroke-linecap":"round"});
   add("circle",{cx:160,cy:144,r:7,fill:"#193d50"});add("circle",{cx:160,cy:144,r:3,fill:"white"});
  }
- add("text",{x:160,y:190,"text-anchor":"middle","font-size":35,"font-weight":700,fill:"currentColor"},Number.isFinite(score)?num(score):"—");
+ add("text",{x:160,y:190,"text-anchor":"middle","font-size":35,"font-weight":700,fill:"currentColor"},Number.isFinite(score)?num(score,2):"—");
  add("text",{x:160,y:205,"text-anchor":"middle","font-size":11,fill:"#526476"},"/ 100");
  return svg;
 }
 const displayScore=raw=>Number.isFinite(raw)?1+0.99*raw:null;
+function scoreFormula(data,score){
+ const d=el("details",null,"rf7-card rf7-collapse rf7-formula");
+ d.append(el("summary",t("風險分數計算公式","Risk score calculation")));
+ const raw=data.score/100,baseline=displayScore(data.baseline_score);
+ const features=Array.isArray(data.features)?data.features:[];
+ const contributions=features.map(f=>0.99*f.contribution);
+ const total=contributions.reduce((a,b)=>a+b,0);
+ note(d,t("每棵決策樹依七項特徵輸出正類比例，取所有樹的平均，再換算為 1–100 分。","Average the trees' positive-class outputs using the seven features, then convert to a 1–100 score."));
+ d.append(el("div","p = (1 / T) × Σ pₜ(x)","rf7-equation"));
+ d.append(el("div","S = 1 + 99 × p = 1 + 99 × "+num(raw,6)+" = "+num(score,4),"rf7-equation"));
+ if(["selected_historical_records","selected_prospective_records"].includes(data.analysis_scope))note(d,t("資料口徑：選錄來源、暫定特徵算法。","Selected sources and provisional feature calculation."));
+ d.append(el("h4",t("本次分數的特徵貢獻分解","Feature contribution decomposition")));
+ note(d,t("以訓練特徵中位數為基準，逐一比較特徵組合（Shapley 分解）。正負貢獻以實際模型輸出計算，不是固定權重。","Fixed training-median reference and Shapley coalition comparisons; contributions are model-derived, not fixed weights."));
+ for(const f of features){const line=el("div",null,"rf7-formula-row");line.append(el("span",label(f.feature)),el("strong",signed(0.99*f.contribution)));d.append(line);}
+ d.append(el("div",t("基準分數","Baseline")+" "+num(baseline,4)+" "+(total>=0?"+":"−")+" "+num(Math.abs(total),4)+" = "+num(score,4),"rf7-equation"));
+ note(d,t("風險分數為模型訊號，非經校準的財報不實機率。","Model risk signal, not a calibrated misstatement probability."));
+ return d;
+}
 function scoreCard(score,data){
  const card=el("section",null,"rf7-forecast-score");
  card.append(el("h3",t("未來財報不實風險分數","Future financial misstatement risk score")),gauge(score));
  const scale=el("div",null,"rf7-forecast-scale");scale.append(el("span",t("較低風險訊號","Lower risk signal")),el("span",t("較高風險訊號","Higher risk signal")));card.append(scale);
- note(card,t("分數越高，風險訊號越強。分數用於輔助查核。","Higher scores indicate stronger risk signals for review."));
- if(data&&Number.isFinite(score))note(card,t("參考基準：","Reference baseline: ")+num(displayScore(data.baseline_score),2)+" · "+t("實際觀測特徵：","Measured features: ")+data.observed_features+"/7");
+
+ if(data&&Number.isFinite(score)){note(card,t("實際觀測特徵：","Measured features: ")+data.observed_features+"/7");card.append(scoreFormula(data,score));}
  return card;
 }
 function pending(ticker,period){seq++;last=null;const box=section();if(box){note(box,t("請選擇企業及預測目標季度，執行風險預警。","Select a company and target quarter, then assess risk."));box.append(scoreCard(null));sourceDirectory(box,null);}}
 function sourceDirectory(box,data){
- const panel=el("section",null,"rf7-card rf7-source-directory");panel.id="ft-rf7-sources";panel.dataset.ftSection="資料來源";panel.dataset.ftSectionEn="Data sources";
- panel.append(el("h3",t("資料來源與擷取紀錄","Data sources and collection records")));
+ const panel=el("details",null,"rf7-card rf7-source-directory rf7-collapse");panel.id="ft-rf7-sources";panel.dataset.ftSection="資料來源";panel.dataset.ftSectionEn="Data sources";
+ panel.append(el("summary",t("資料來源與擷取紀錄","Data sources and collection records")));
  const groups=new Map();
  for(const e of (Array.isArray(data?.evidence)?data.evidence:[])){
   try{const u=new URL(e.source_url);if(u.protocol!=="https:")continue;
@@ -90,9 +108,9 @@ function render(data){
  }
  const now=new Date(Date.now()+8*3600000),current=now.getUTCFullYear()*4+Math.floor(now.getUTCMonth()/3);
  const target=Number(data.period.slice(0,4))*4+Number(data.period.slice(-1))-1;
- note(box,[data.company_name,prefix,target>current?t("未來季度預警","Future-quarter forecast"):t("歷史時點回測","Historical as-of assessment")].filter(Boolean).join(" · "));
+ note(box,[data.company_name,prefix].filter(Boolean).join(" · "));
  note(box,t("新聞與重大訊息觀察期間：","News and disclosure observation window: ")+data.window_start+" – "+data.window_end);
- if(data.analysis_scope==="selected_historical_records")note(box,t("歷史資料試算｜選錄資料・暫定特徵口徑","Historical calculation · selected records · provisional features"));
+ 
  box.append(scoreCard(Number.isFinite(data.display_score)?data.display_score:displayScore(data.score),data));
  const features=(Array.isArray(data.features)?data.features:[]).map(f=>({...f,contribution:Number.isFinite(f.contribution)?0.99*f.contribution:null}));
  const impacts=el("section",null,"rf7-card rf7-impacts");impacts.id="ft-rf7-drivers";impacts.dataset.ftSection="主要預警訊號";impacts.dataset.ftSectionEn="Key warning signals";
@@ -123,18 +141,17 @@ function render(data){
   tbody.append(r);
  }
  table.append(tbody);wrap.append(table);details.append(wrap);box.append(details);
- const evidence=el("section",null,"rf7-card rf7-evidence");evidence.id="ft-rf7-evidence";evidence.dataset.ftSection="新聞與重大訊息證據";evidence.dataset.ftSectionEn="News and disclosure evidence";evidence.append(el("h3",t("新聞與重大訊息證據","News and material disclosure evidence")));
+ const evidence=el("details",null,"rf7-card rf7-evidence rf7-collapse");evidence.id="ft-rf7-evidence";evidence.dataset.ftSection="新聞與重大訊息證據";evidence.dataset.ftSectionEn="News and disclosure evidence";evidence.append(el("summary",t("新聞與重大訊息證據","News and material disclosure evidence")+"（"+(data.evidence?.length||0)+"）"));
  const items=Array.isArray(data.evidence)?data.evidence:[];
  if(!items.length)note(evidence,t("目前無原文證據。","No source excerpts were supplied with this feature snapshot."));
  for(const e of items){
-  const a=el("article",null,"rf7-evidence-item");a.append(el("small",[e.published_date,e.publisher,e.source_type==="disclosure"?t("重大訊息","Disclosure"):e.source_type==="news"?t("財經新聞","Financial news"):"",label(e.feature),e.event_type].filter(Boolean).join(" · ")));
+  const a=el("article",null,"rf7-evidence-item");a.append(el("small",[e.published_date,e.publisher,e.source_type==="disclosure"?t("重大訊息","Disclosure"):e.source_type==="news"?t("財經新聞","Financial news"):e.source_type==="corporate_release"?t("公司新聞稿","Corporate release"):"",label(e.feature),e.event_type].filter(Boolean).join(" · ")));
   const link=el("a",e.title||t("查看來源","View source"));try{const u=new URL(e.source_url);if(u.protocol==="https:"){link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";}}catch(_){}a.append(link);
   if(e.excerpt)a.append(el("p",e.excerpt));
   if(e.amount_text)a.append(el("small",t("原文金額（非直接模型特徵）：","Source amount (not a direct model feature): ")+e.amount_text));
   evidence.append(a);
  }
  box.append(evidence);sourceDirectory(box,data);
- const method=el("details",null,"rf7-method");method.append(el("summary",t("分數計算說明","Score calculation")),el("p",t("分數按 1 至 100 尺度呈現；特徵貢獻以基準值計算，非造假機率或因果推論。","Scores are displayed on a 1–100 scale. Contributions are relative to a reference; they are not fraud probabilities or causal estimates.")));box.append(method);
 }
 async function load(ticker,period,companyName){
  const id=++seq;last=null;const box=section();if(!box)return;
