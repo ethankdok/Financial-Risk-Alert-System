@@ -120,7 +120,7 @@ def clean_public_article_text(text, final_url):
             text = text[start:].lstrip()
     foot = text.rfind("推薦新聞")
     if foot > int(len(text) * 0.65):
-        text = text[:foot].rstrip(" |\\n")
+        text = text[:foot].rstrip().rstrip("|").rstrip()
     return text
 
 def extract(response):
