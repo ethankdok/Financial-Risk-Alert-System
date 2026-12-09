@@ -3,7 +3,9 @@
 "use strict";
 const t=(a,b)=>window.FTLocale?.language?.()==="en"?b:a;
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!=null)n.textContent=String(txt);if(cls)n.className=cls;return n;};
-const levels={low:["較低","Low","近期公告的訊號與過往異常案例差異較大。","Recent disclosures differ from past abnormal cases."],medium:["中等","Medium","近期公告有部分訊號與過往異常案例相似。","Some recent signals resemble past abnormal cases."],elevated:["偏高","Elevated","近期公告出現與過往財報異常案例相似的訊號，建議加強關注。","Recent signals resemble past abnormal financial reporting cases; review closely."],high:["高","High","近期公告出現多項與過往財報異常案例相似的訊號，建議優先關注。","Several recent signals resemble past abnormal cases; prioritize review."]};
+const levels={low:["較低","Low","近期公告的訊號與過往異常紀錄差異較大。","Recent disclosures differ from past abnormal cases."],medium:["中等","Medium","近期公告有部分訊號與過往異常紀錄相似。","Some recent signals resemble past abnormal cases."],elevated:["偏高","Elevated","近期公告出現與過往財報異常紀錄相似的訊號，建議加強關注。","Recent signals resemble past abnormal financial reporting cases; review closely."],high:["高","High","近期公告出現多項與過往財報異常紀錄相似的訊號，建議優先關注。","Several recent signals resemble past abnormal cases; prioritize review."]};
+const levelLabels={low:["未見明顯異常訊號","No clear abnormal signals"],medium:["未見明顯異常訊號","No clear abnormal signals"],elevated:["需留意","Monitor"],high:["高度留意","High attention"]};
+const levelText=m=>t(...levelLabels[m.level]);
 const names={filing_correction:"更正／補正類公告",governance_change:"財會或稽核主管、董事、會計師異動",financing:"增資、借款、公司債、資金貸與",related_party:"關係人／子公司相關公告",credit_loss:"信用損失、呆帳、減損",revenue:"營收與訂單",investment:"投資併購",legal:"訴訟裁罰",clarification:"澄清媒體報導",market_attention:"注意股處置股",inventory:"存貨跌價",outlook:"展望財測"};
 function featureName(key){
  if(window.FTLocale?.language?.()==="en")return key;
@@ -31,9 +33,9 @@ function normalizeScores(data,ticker,mode="historical_backtest"){
  });
  return rows.sort((a,b)=>b.target_quarter.localeCompare(a.target_quarter));
 }
-async function request(path,signal){
- const r=await fetch("/api/research/risk/"+path,{credentials:"same-origin",cache:"no-store",signal});
- if(!r.ok){const e=Error("HTTP "+r.status);e.status=r.status;throw e;}
+async function request(path,signal,method="GET"){
+ const r=await fetch("/api/research/risk/"+path,{credentials:"same-origin",cache:"no-store",signal,method});
+ if(!r.ok){const e=Error("HTTP "+r.status);e.status=r.status;try{e.detail=(await r.json()).detail;}catch(_){}throw e;}
  const p=await r.json();if(p?.success!==true||!p.data)throw Error("contract");return p.data;
 }
 async function company(ticker,signal,mode="historical_backtest"){
@@ -41,25 +43,49 @@ async function company(ticker,signal,mode="historical_backtest"){
  const d=await request((mode==="prospective"?"forecast/":"companies/")+encodeURIComponent(ticker),signal);
  return {...d,scores:normalizeScores(d,ticker,mode)};
 }
+const stages={queued:["正在等待查詢…","Waiting for query…"],fetching:["正在取得公開資訊觀測站公告…","Retrieving MOPS disclosures…"],scoring:["正在計算預警指標…","Calculating warning indicators…"],saving:["正在整理結果…","Preparing results…"]};
+async function liveCompany(ticker,target,controller){
+ const signal=controller.signal;let job,token;
+ const stop=()=>{if(job?.job_id)request("forecast/jobs/"+job.job_id+"/cancel",undefined,"POST").catch(()=>{});};
+ signal.addEventListener("abort",stop,{once:true});
+ try{
+  job=await request("forecast/"+encodeURIComponent(ticker)+"/jobs?target_quarter="+encodeURIComponent(target),undefined,"POST");
+  if(signal.aborted){stop();throw new DOMException("Cancelled","AbortError");}
+  if(job.status!=="completed")token=window.FTProcessing?.begin(t("正在分析公開重大訊息…","Analyzing disclosures…"),{controller});
+  const start=Date.now();
+  while(["queued","running"].includes(job.status)){
+   if(signal.aborted)throw new DOMException("Cancelled","AbortError");
+   if(stages[job.stage])window.FTProcessing?.update(t(...stages[job.stage]),token);
+   if(Date.now()-start>180000){stop();throw Error("timeout");}
+   await new Promise(resolve=>setTimeout(resolve,250));
+   if(signal.aborted)throw new DOMException("Cancelled","AbortError");
+   job=await request("forecast/jobs/"+job.job_id,signal);
+  }
+  if(signal.aborted||job.status==="cancelled")throw new DOMException("Cancelled","AbortError");
+  if(job.status!=="completed"){const e=Error(job.message||"Forecast unavailable");e.status=job.error_status||503;e.detail=job.message;throw e;}
+  if(job.record?.target_quarter!==target)throw Error("contract");
+  return {scores:normalizeScores({scores:[job.record]},ticker,"prospective")};
+ }catch(e){if(!signal.aborted&&job?.job_id&&["queued","running"].includes(job.status))stop();throw e;}
+ finally{signal.removeEventListener("abort",stop);if(token!=null)window.FTProcessing?.finish(token);}
+}
 const canShow=(row,mode)=>!!(row&&validModel(row.headline)&&(mode!=="prospective"||(row.analysis_mode==="prospective"&&row.eligible===true&&row.seen_in_training===false)));
 const nextQuarter=()=>{const d=new Date(Date.now()+8*3600000),n=d.getUTCFullYear()*4+Math.floor(d.getUTCMonth()/3)+1;return Math.floor(n/4)+"Q"+(n%4+1);};
 const rowStatus=(row,mode)=>mode==="prospective"&&row?.seen_in_training===true?t("此公司曾納入模型訓練，請使用歷史回測查看樣本外結果。","Company included in training; use historical out-of-fold results."):mode==="prospective"&&row?.eligible===false?t("資料尚未符合分析條件","Data not eligible for analysis")+(row.reason?"："+row.reason:""):t("尚無可用預警資料","Forecast unavailable");
 function gauge(m,small=false){
- const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 180");svg.setAttribute("class","radar-gauge"+(small?" radar-gauge-small":""));svg.setAttribute("role","img");svg.setAttribute("aria-label",t("預警指數 ","Warning index ")+fmt(m.index)+"/100");
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 180");svg.setAttribute("class","radar-gauge"+(small?" radar-gauge-small":""));svg.setAttribute("role","img");svg.setAttribute("aria-label",t("預警等級：","Warning level: ")+levelText(m));
  function add(tag,attrs,txt){const n=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(txt!=null)n.textContent=txt;svg.append(n);return n;}
  const point=(v,r)=>[160+r*Math.cos(Math.PI*(1-v/100)),144-r*Math.sin(Math.PI*(1-v/100))];
- const bounds=[0,50,80,95,100],colors=["#77a7a1","#d2b575","#d58d50","#b85c50"];
- for(let i=0;i<4;i++){const p=point(bounds[i],116),q=point(bounds[i+1],116);add("path",{d:"M"+p.join(" ")+" A116 116 0 0 1 "+q.join(" "),stroke:colors[i],"stroke-width":17,fill:"none"});}
- for(const v of bounds){const p=point(v,91);let y=p[1]+4;if(v===95)y-=6; if(v===100)y+=8;add("text",{x:p[0],y,"text-anchor":"middle","font-size":11,fill:"currentColor"},v);}
+ const bounds=[0,80,95,100],colors=["#77a7a1","#d2a15f","#b85c50"];
+ for(let i=0;i<3;i++){const p=point(bounds[i],116),q=point(bounds[i+1],116);add("path",{d:"M"+p.join(" ")+" A116 116 0 0 1 "+q.join(" "),stroke:colors[i],"stroke-width":17,fill:"none"});}
  const needle=add("line",{x1:160,y1:144,x2:68,y2:144,stroke:"#193d50","stroke-width":4,"stroke-linecap":"round",class:"radar-needle"});
  needle.style.setProperty("--needle-angle",m.index*1.8+"deg");
  add("circle",{cx:160,cy:144,r:6,fill:"#193d50"});return svg;
 }
 function modelPanel(model,small=false){
  const box=el("section",null,"radar-model"+(small?" radar-secondary":""));
- box.append(el("h2",small?t("公告內文模型（實驗版）","Disclosure body model (experimental)"):t("預警指數","Warning index")),gauge(model,small));
- const score=el("div",null,"radar-score");score.append(el("strong",fmt(model.index)),el("span"," / 100"));box.append(score);
- const lev=levels[model.level],badge=el("div",t("預警等級：","Warning level: ")+t(lev[0],lev[1]),"radar-level radar-"+model.level);box.append(badge,el("p",t(lev[2],lev[3]),"radar-level-desc"));return box;
+ box.append(el("h2",small?t("公告內文模型（實驗版）","Disclosure body model (experimental)"):t("預警等級","Warning level")),gauge(model,small));
+ const badge=el("div",levelText(model),"radar-level radar-"+model.level);box.append(badge);
+ const details=accordion(t("詳細資料","Details"));details.append(el("p",t("排名位置：","Ranking position: ")+fmt(model.index)+" / 100","radar-rank-position"));box.append(details);return box;
 }
 function driverPanel(model){
  const p=el("section",null,"radar-panel");p.append(el("h2",t("模型注意到的訊號","Signals identified by the model")));
@@ -71,8 +97,8 @@ function driverPanel(model){
 }
 function accordion(title){const d=el("details",null,"radar-panel radar-collapse");d.append(el("summary",title));return d;}
 function cardPanel(){
- const d=accordion(t("這個預警指數是怎麼來的？","How is this warning index calculated?"));
- d.append(el("p",t("預警指數依模型分數在研究驗證樣本中的位置（標題模型 504 筆），由後端換算為 0–100，並非全市場排名。主模型使用重大訊息標題；公告內文模型獨立計算。","The backend maps the model score's position among validation samples to 0–100. Headline and body models are evaluated separately.")),el("div",null,"radar-card-info"));
+ const d=accordion(t("預警等級如何判定？","How is this warning index calculated?"));
+ d.append(el("p",t("預警等級依研究驗證分數的相對位置判定，供查核參考。","Warning levels are based on relative validation scores and support further review.")),el("div",null,"radar-card-info"));
  return d;
 }
 function renderCard(root,card){
@@ -82,11 +108,8 @@ function renderCard(root,card){
  const add=(label,v)=>{if(v===null||v===undefined)return;const display=Array.isArray(v)?v.join(" – "):typeof v==="object"?JSON.stringify(v):String(v);list.append(el("dt",label),el("dd",display));};
  const scalar=(obj,keys)=>keys.map(k=>obj?.[k]).find(v=>v!==undefined&&v!==null);
  add(t("驗證方式","Validation"),typeof card?.validation==="string"&&card.validation.startsWith("leave-one-industry-out")?t("留一產業交叉驗證（樣本外預測）","Leave-one-industry-out (out-of-fold)"):scalar(card,["validation","validation_method","cv_method"]));
- add(t("已知案例數","Known cases"),scalar(card,["known_case_count","case_count","n_cases","known_cases"])??card?.models?.headline?.positives);
  for(const [key,title] of [["headline",t("標題主模型","Headline model")],["content",t("公告內文模型","Body model")]]){
   const m=card?.[key]||card?.models?.[key],metric=m?.metrics??card?.metrics?.[key]??(key==="headline"?card?.metrics:null);
-  const n=scalar(m,["n_train","training_tickers","n_samples","sample_count","samples","training_samples","n"])??(key==="headline"?scalar(card,["n_samples","sample_count","training_samples"]):null);
-  add(title+" · "+t("樣本數","Samples"),n);
   add(title+" · "+t("回測 AUC","Backtest AUC"),scalar(metric,["macro_roc_auc","auc","roc_auc","roc_auc_score"]));
   add(title+" · "+t("信賴區間","Confidence interval"),scalar(metric,["auc_ci","auc_ci95","roc_auc_ci","confidence_interval","ci95"]));
  }
@@ -100,7 +123,7 @@ function sourcePanel(row){
  const a=el("a","公開資訊觀測站 MOPS ↗");a.href="https://mops.twse.com.tw/";a.target="_blank";a.rel="noopener noreferrer";d.append(a);
  // The specified export has no article-level evidence. Only display exact records if provided.
  const records=Array.isArray(row.evidence)?row.evidence.filter(e=>{const at=e.published_at||e.published_date;return typeof at==="string"&&Number.isFinite(Date.parse(at))&&Date.parse(at)<=Date.parse(row.cutoff);}):[];
- if(records.length){const e=accordion(t("新聞與重大訊息證據","News and disclosure evidence")+"（"+records.length+"）");const list=el("div",null,"radar-source-list");for(const r of records){try{const u=new URL(r.source_url);if(u.protocol!=="https:"||u.username||u.password)continue;const link=el("a",t("MOPS 公告列表","MOPS disclosure list"));link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";const item=el("div",null,"radar-source");item.append(el("small",r.published_at||r.published_date||""),el("span",r.title||u.hostname),link);list.append(item);}catch(_){} }e.append(list);d.append(e);}
+ if(records.length){const e=accordion(t("顯示最近 "+records.length+" 筆，共 "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" 筆","Showing "+records.length+" of "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" disclosures"));const list=el("div",null,"radar-source-list");for(const r of records){try{const u=new URL(r.source_url);if(u.protocol!=="https:"||u.username||u.password)continue;const link=el("a",t("MOPS 公告列表","MOPS disclosure list"));link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";const item=el("div",null,"radar-source");item.append(el("small",r.published_at||r.published_date||""),el("span",r.title||u.hostname),link);list.append(item);}catch(_){} }e.append(list);d.append(e);}
  return d;
 }
 function render(row){
@@ -130,10 +153,10 @@ function updateQuarter(requested){
 async function load(ticker,period,name){
  const id=++generation;controller?.abort();controller=new AbortController();lastTicker=ticker;lastName=name||ticker;selected=period||"";lastData=null;card=null;document.getElementById("ft-radar-quarter-field").hidden=true;skeleton();
  try{
-  const d=await company(ticker,controller.signal,mode);if(id!==generation)return;lastData=d;
-  updateQuarter(period||(mode==="prospective"?nextQuarter():null));
+  const d=mode==="prospective"?await liveCompany(ticker,nextQuarter(),controller):await company(ticker,controller.signal,mode);if(id!==generation)return;lastData=d;
+  updateQuarter(mode==="prospective"?nextQuarter():period);
   request("model-card",controller.signal).then(x=>{if(id===generation){card=x;renderCard(root,x);}}).catch(()=>{if(id===generation)renderCard(root,{});});
- }catch(e){if(id!==generation||e.name==="AbortError")return;status(e.status===503?t("模型尚未匯出","Model not exported"):e.status===404?(mode==="prospective"?t("這家公司尚無未來季度預警資料","No future-quarter warning data"):t("研究樣本中沒有這家公司的預警資料","No warning data for this company in the research sample")):e.message==="contract"?t("預警資料格式尚未更新","Warning data format needs updating"):t("暫時無法讀取預警資料","Could not load warning data"),![404,503].includes(e.status));}
+ }catch(e){if(id!==generation)return;if(e.name==="AbortError"){status(t("已取消本次查詢","Query cancelled"),true);return;}status(e.status===503?(mode==="prospective"?(e.detail||t("目前無法取得公告資料，請稍後再試","Disclosures temporarily unavailable. Try again.")):t("模型尚未匯出","Model not exported")):e.status===404?(mode==="prospective"?t("這家公司尚無未來季度預警資料","No future-quarter warning data"):t("研究樣本中沒有這家公司的預警資料","No warning data for this company in the research sample")):e.message==="contract"?t("預警資料格式尚未更新","Warning data format needs updating"):t("暫時無法讀取預警資料","Could not load warning data"),mode==="prospective"||![404,503].includes(e.status));}
 }
 function init(){
  root=document.getElementById("ft-disclosure-radar");if(!root)return;
@@ -149,6 +172,6 @@ function init(){
  const code=params.get("ticker");if(/^\d{4,6}$/.test(code||"")){const r=window.FTCompanies?.get(code);input.value=code+(r?.name?" "+r.name:"");load(code,params.get("period"),r?.name||code);}else status(t("輸入股票代號，查看各季度財報公布前的預警指數","Enter a stock ticker to see pre-quarter warning indices"));
  document.addEventListener("ft:languagechange",()=>{if(lastData)updateQuarter(selected);});
 }
-window.FTDisclosureRadar={company,normalizeScores,validModel,featureName,gauge,levels,fmt,companyName,canShow,nextQuarter,rowStatus};
+window.FTDisclosureRadar={company,normalizeScores,validModel,featureName,gauge,levels,fmt,companyName,canShow,nextQuarter,rowStatus,levelText,liveCompany};
 document.addEventListener("DOMContentLoaded",init);
 })();
