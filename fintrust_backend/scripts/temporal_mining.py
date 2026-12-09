@@ -72,11 +72,13 @@ def _detail_key(raw_row):
     return (g("spoke_date"), g("spoke_time"), g("seq_no"))
 
 
-def load_fresh(root: Path):
+def load_fresh(root: Path, codes=None):
     cohort = list(csv.DictReader(open(root / "cohort.csv", encoding="utf-8-sig")))
     events: dict[str, list] = {}
     for f in sorted((root / "events").glob("*/*.json")):
         code = f.parent.name
+        if codes is not None and code not in codes:
+            continue  # a live score needs the asked companies only, not the whole research folder
         bodies = {}  # optional MOPS body text written by fetch_details.py; listing-only events keep text=""
         for d in (root / "details" / code).glob("*.json") if (root / "details" / code).is_dir() else []:
             j = json.loads(d.read_text(encoding="utf-8"))

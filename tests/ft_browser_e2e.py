@@ -166,7 +166,7 @@ with sync_playwright() as pw:
     expect(page.locator("#ft-processing-dialog")).to_be_visible()
     expect(page.locator(".ft-progress-stage")).to_contain_text("正在核對上市櫃公司資料")
     page.locator(".ft-progress-close").click()
-    expect(page.get_by_text("風險評估中，確定要取消動作？")).to_be_visible()
+    expect(page.get_by_text("確定要取消這次查詢？")).to_be_visible()
     page.get_by_role("button",name="繼續評估").click()
     assert cancelled_ids==[]
     page.locator(".ft-progress-close").click()

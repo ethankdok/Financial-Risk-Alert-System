@@ -1,7 +1,8 @@
 /* FinTrust progress dialog: real stages and explicit cancellation. */
 (function(){
  "use strict";
- let root,label,desc,close,confirmBox,question,active=null,sequence=0,previousFocus=null;
+ const SHOW_DELAY_MS=300;
+ let root,label,desc,close,confirmBox,question,active=null,sequence=0,previousFocus=null,showTimer=null;
  const zh=(a,b)=>window.FTLocale?.language?.()==="en"?b:a;
  function beep(){
   try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
@@ -14,7 +15,7 @@
  function button(text,cls,handler){const b=document.createElement("button");b.type="button";b.textContent=text;b.className=cls;b.addEventListener("click",handler);return b;}
  function ask(){
   if(!active?.controller||active.controller.signal.aborted)return;
-  beep();confirmBox.hidden=false;question.textContent=zh("風險評估中，確定要取消動作？","Risk evaluation in progress. Cancel this request?");
+  beep();confirmBox.hidden=false;question.textContent=zh("確定要取消這次查詢？","Cancel this request?");
   confirmBox.querySelector("button").focus();
  }
  function ensure(){
@@ -44,17 +45,23 @@
     if(i<0||(!e.shiftKey&&i===items.length-1)||(e.shiftKey&&i===0)){e.preventDefault();items[e.shiftKey?items.length-1:0].focus();}}
   });
  }
+ function reveal(token){
+  showTimer=null;if(!active||active.token!==token)return;
+  previousFocus=document.activeElement;root.hidden=false;
+  if(!close.hidden)close.focus();else{root.tabIndex=-1;root.focus();}
+ }
  function begin(message,options={}){
-  ensure();if(active?.controller)active.controller.abort();
-  if(root.hidden)previousFocus=document.activeElement;
+  ensure();clearTimeout(showTimer);
+  // A newer request replaces the dialog text only; it never cancels an earlier one, which carries its own guard.
   active={token:++sequence,controller:options.controller||(options.cancelable?new AbortController():null)};
   desc.textContent=message||zh("正在分析資料…","Analyzing data…");
-  label.textContent=zh("資料處理中","Processing request");confirmBox.hidden=true;close.hidden=!active.controller;root.hidden=false;
-  if(!close.hidden)close.focus();else{root.tabIndex=-1;root.focus();}
+  label.textContent=zh("資料處理中","Processing request");confirmBox.hidden=true;close.hidden=!active.controller;
+  // Very fast (cached) work finishes before the delay, so the dialog never flashes.
+  if(root.hidden)showTimer=setTimeout(reveal,SHOW_DELAY_MS,active.token);
   return active.token;
  }
  function signal(token){return active?.token===token?active.controller?.signal:undefined;}
- function update(message,token){if(!root||root.hidden||(token!=null&&token!==active?.token)||active?.controller?.signal.aborted)return;label.textContent=String(message||"");}
- function finish(token){if(!root||token!==active?.token)return;active=null;root.hidden=true;label.textContent="";if(previousFocus?.isConnected)previousFocus.focus();previousFocus=null;}
+ function update(message,token){if(!root||!active||(token!=null&&token!==active.token)||active.controller?.signal.aborted)return;label.textContent=String(message||"");}
+ function finish(token){if(!root||token!==active?.token)return;clearTimeout(showTimer);showTimer=null;active=null;root.hidden=true;label.textContent="";if(previousFocus?.isConnected)previousFocus.focus();previousFocus=null;}
  window.FTProcessing={begin,update,finish,signal};
 })();

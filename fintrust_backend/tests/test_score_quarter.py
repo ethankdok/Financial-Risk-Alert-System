@@ -82,3 +82,53 @@ def test_save_writes_forecast_file_and_never_touches_the_backtest(exported):
     assert f.name == "forecast_scores.json" and (exported["out"] / "risk_scores.json").read_bytes() == before
     doc = json.loads(f.read_text(encoding="utf-8"))
     assert len(doc["scores"]) == 1 and "not a probability" in doc["index_basis"]
+
+
+def _stub_fetch(calls):
+    def fetcher(fresh, tickers, target, months, delay):
+        calls.append(list(tickers))
+    return fetcher
+
+
+def test_score_company_downloads_scores_stores_then_serves_from_the_store(exported, tmp_path):
+    import shutil
+    out = tmp_path / "out"
+    shutil.copytree(exported["out"], out, ignore=shutil.ignore_patterns("forecast_scores.json*"))
+    calls, stages = [], []
+    rec, stored = sq.score_company(exported["code"], "2020Q4", exported["fresh"], out, fetcher=_stub_fetch(calls), on_stage=stages.append)
+    assert stored is False and calls == [[exported["code"]]] and stages == ["fetching", "scoring", "saving"]
+    assert rec["headline"]["index"] >= 0 and any(r["ticker"] == exported["code"] for r in json.loads((out / "forecast_scores.json").read_text(encoding="utf-8"))["scores"])
+    stages.clear()
+    again, stored = sq.score_company(exported["code"], "2020Q4", exported["fresh"], out, fetcher=_stub_fetch(calls), on_stage=stages.append)
+    assert stored is True and stages == ["cached"] and len(calls) == 1 and again["generated_at"] == rec["generated_at"]
+
+
+def test_stale_record_is_scored_again(exported, tmp_path):
+    import shutil
+    out = tmp_path / "out"
+    shutil.copytree(exported["out"], out, ignore=shutil.ignore_patterns("forecast_scores.json*"))
+    calls = []
+    sq.score_company(exported["code"], "2020Q4", exported["fresh"], out, fetcher=_stub_fetch(calls))
+    sq.score_company(exported["code"], "2020Q4", exported["fresh"], out, max_age_hours=0.0, fetcher=_stub_fetch(calls))
+    assert len(calls) == 2
+
+
+def test_failed_download_raises_and_stores_nothing(exported, tmp_path):
+    import shutil
+    out = tmp_path / "out"
+    shutil.copytree(exported["out"], out, ignore=shutil.ignore_patterns("forecast_scores.json*"))
+
+    def broken(*a):
+        raise OSError("403")
+    with pytest.raises(sq.LiveScoreError):
+        sq.score_company("9999", "2020Q4", exported["fresh"], out, fetcher=broken)
+    assert not (out / "forecast_scores.json").exists()
+    for bad in ("12", "abcd", "../1"):
+        with pytest.raises(ValueError):
+            sq.score_company(bad, "2020Q4", exported["fresh"], out, fetcher=broken)
+
+
+def test_ticker_filter_in_load_fresh_matches_the_full_load(exported):
+    _, all_events, _ = tm.load_fresh(exported["fresh"])
+    _, one, _ = tm.load_fresh(exported["fresh"], {exported["code"]})
+    assert set(one) == {exported["code"]} and one[exported["code"]] == all_events[exported["code"]]

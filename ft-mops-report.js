@@ -44,7 +44,7 @@ let healthRequest=0;
 async function renderLiveHealth(ticker,{live=false,period=null,reportType=$("#ft-report-type")?.value||"annual"}={}){
  const container=$("#ft-live-dashboard");if(!container)return;
  const seq=++healthRequest;
- const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
+ const processing=window.FTProcessing?.begin(live?t("正在執行即時財報分析…","Running live financial analysis…"):t("正在載入企業資料…","Loading company data…"),{cancelable:true});
  const signal=window.FTProcessing?.signal(processing);
  const livePanel=$("#ft-live-query-report"),external=$("#ft-external-evidence"),currentEvidence=$("#ft-external-current"),historicEvidence=$("#ft-external-historical");
  if(external)external.open=false;
