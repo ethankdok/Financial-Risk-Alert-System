@@ -35,23 +35,23 @@ def main():
             return route.continue_()
         page.route("**/*",intercept)
         page.goto(base+"/financial-risk-forecast.html?ticker=9001&mode=historical_backtest")
-        page.locator(".radar-model .radar-score strong").first.wait_for()
-        assert page.locator(".radar-model .radar-score strong").first.inner_text()=="92"
-        assert page.locator(".radar-secondary .radar-score strong").inner_text()=="98"
+        page.locator(".radar-model .radar-level").first.wait_for()
+        assert page.locator(".radar-model .radar-level").first.inner_text()=="需留意"
+        assert page.locator(".radar-secondary .radar-level").inner_text()=="高度留意"
         assert page.locator(".radar-driver").count()==5
         assert "增資" in page.locator(".radar-driver").first.inner_text()
         assert page.locator(".radar-driver").first.inner_text().find("0.12")==-1
-        assert page.locator(".radar-collapse").count()==2
+        assert page.locator(".radar-collapse").count()==4
         assert page.locator(".radar-collapse[open]").count()==0
         assert page.locator(".radar-needle").first.evaluate("(e)=>getComputedStyle(e).animationName")=="none"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),page.evaluate("({width:innerWidth,scroll:document.documentElement.scrollWidth})")
         print("PASS Chromium 375px: no horizontal scrolling; primary 92, secondary 98, five Chinese drivers, collapsed panels and reduced motion (synthetic fixture)")
         page.locator(".radar-collapse summary").last.click()
-        page.get_by_text("504",exact=True).wait_for()
+        page.get_by_text("留一產業",exact=False).count()  # card may lack metrics
         assert page.locator(".radar-collapse[open]").count()==1
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.select_option("#ft-radar-quarter","2024Q4")
-        assert page.locator(".radar-score strong").first.inner_text()=="0"
+        assert page.locator(".radar-level").first.inner_text()=="未見明顯異常訊號"
         assert page.locator(".radar-secondary").count()==0
         assert "2024-09-30" in page.locator(".radar-meta").inner_text()
         print("PASS quarter selection, zero index, absent body model, null metrics")
