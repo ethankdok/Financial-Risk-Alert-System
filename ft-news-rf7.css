@@ -33,3 +33,5 @@
 .rf7-steps small{color:var(--ft-soft);font-size:12px}
 .rf7-workflow h2{margin-top:0;font-size:1.15rem}
 @media(max-width:760px){.rf7-controls,.rf7-steps{grid-template-columns:1fr}.rf7-forecast-score{padding:12px}.rf7-overview .rf7-head h2{font-size:1.18rem}}
+
+.rf7-source-directory{margin:14px 0}.rf7-source-row{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--ft-line);padding:12px 0}.rf7-source-row small{color:var(--ft-soft);font-size:12px}.rf7-source-row a,.rf7-reference-links a{overflow-wrap:anywhere;text-decoration:underline;font-size:13px}.rf7-reference-links{margin-top:10px}.rf7-reference-links a{display:block;margin:8px 0}.rf7-follow-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 18px}.rf7-follow-row span{font-size:12px;color:var(--ft-soft)}
