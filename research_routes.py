@@ -14,6 +14,7 @@ from typing import Any
 from fintrust_client import FinTrustClient, FinTrustClientError
 
 _TICKER = re.compile(r"^\d{4,6}$")
+_QUARTER = re.compile(r"^\d{4}Q[1-4]$")
 _RUN_ID = re.compile(r"^rrun1_[0-9a-f]{32}$")
 _MODE_PARAMS = ("analysis_mode", "cutoff_at")
 _VIEWS = {
@@ -107,6 +108,22 @@ def create_research_blueprint(client: FinTrustClient | None = None):
             return respond({"success": True, "data": get_client().research_literature(action, body)})
         except FinTrustClientError as exc:
             return failure(exc)
+
+    @blueprint.get("/api/research/risk/model-card")
+    def research_risk_model_card():
+        return forward("/risk/model-card")
+
+    @blueprint.get("/api/research/risk/ranking")
+    def research_risk_ranking():
+        if not _QUARTER.fullmatch(request.args.get("target_quarter", "2000Q1")) or request.args.get("model", "headline") not in ("headline", "content"):
+            return invalid("Invalid target_quarter or model.")
+        return forward("/risk/ranking", ("industry", "target_quarter", "model", "limit"))
+
+    @blueprint.get("/api/research/risk/companies/<ticker>")
+    def research_risk_company(ticker: str):
+        if not _TICKER.fullmatch(ticker):
+            return invalid("Invalid ticker.")
+        return forward(f"/risk/companies/{ticker}")
 
     @blueprint.get("/api/research/runs/<run_id>")
     def research_run(run_id: str):

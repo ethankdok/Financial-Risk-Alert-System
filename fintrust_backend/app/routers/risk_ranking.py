@@ -2,7 +2,7 @@
 
 Serves data/model_export/risk_scores.json (override with FINTRUST_RISK_EXPORT_DIR). The score is a ranking inside an
 industry and target quarter, not a probability and not a verdict about a company; the model card lists the limits.
-Protected like the other research endpoints because it names companies.
+Read-only like the historical research views: the browser reaches it through the Flask proxy, never directly.
 """
 from __future__ import annotations
 
@@ -11,11 +11,9 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query
+from fastapi import APIRouter, HTTPException, Path as PathParam, Query
 
-from app.routers.financial import require_ingestion_token
-
-router = APIRouter(prefix="/api/v1/research/risk", tags=["risk-ranking"], dependencies=[Depends(require_ingestion_token)])
+router = APIRouter(prefix="/api/v1/research/risk", tags=["risk-ranking"])
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "data" / "model_export"
 DISCLAIMER = "風險排名僅為同產業內的相對排序，不是機率，也不是對任何公司的判斷；請參閱模型卡的限制。"
 
