@@ -131,9 +131,37 @@ def rank(model,target,rows,score):
             "percentile":100*(less+.5*tied)/n,"median":float(np.median(ps)),
             "scope":"eligible_peer_sample","distribution":[float(x) for x in np.quantile(ps,[0,.25,.5,.75,1])]}
 
+def display_score(raw):
+    return 1.0 + 0.99 * float(raw)
+
+def score_summary(row, raw):
+    return {"ticker":row["ticker"],"period":row["period"],"status":"available",
+            "model_id":MODEL_ID,"score":float(raw),"display_score":display_score(raw),
+            "window_start":row["window_start"],"window_end":row["window_end"],
+            "observed_features":int(np.isfinite(values(row)).sum()),"total_features":7,
+            "score_kind":"uncalibrated_risk_proxy"}
+
+def watchlist_scores(tickers, period):
+    quarter_start(period)
+    tickers=list(dict.fromkeys(tickers))
+    if not 1<=len(tickers)<=50 or any(not re.fullmatch(r"\d{4,6}",t) for t in tickers):
+        raise ValueError("invalid_tickers")
+    model_path=os.getenv("FINTRUST_RF7_MODEL_PATH","")
+    snapshot_path=os.getenv("FINTRUST_RF7_SNAPSHOT_PATH","")
+    missing=lambda t,reason: {"ticker":t,"period":period,"status":"unavailable","reason":reason}
+    if not model_path or not snapshot_path:
+        return {"period":period,"items":[missing(t,"research_data_not_configured") for t in tickers]}
+    model=load_model(model_path)
+    rows,_=load_snapshot(snapshot_path,int(time.monotonic()//60))
+    found=[rows[t,period] for t in tickers if (t,period) in rows]
+    scored={r["ticker"]:score_summary(r,v) for r,v in zip(found,predict(model,[values(r) for r in found]))} if found else {}
+    return {"period":period,"items":[scored.get(t,missing(t,"no_verified_feature_snapshot")) for t in tickers]}
+
 def safe_evidence(row):
     out=[]
-    for e in (row.get("evidence") or [])[:30]:
+    items=row.get("evidence")
+    if not isinstance(items,list): return out
+    for e in items[:100]:
         if not isinstance(e,dict) or e.get("feature") not in FEATURES: continue
         url=e.get("source_url","")
         if not isinstance(url,str): continue
@@ -143,6 +171,8 @@ def safe_evidence(row):
         except (ValueError,TypeError): continue
         if not date.fromisoformat(row["window_start"])<=day<=date.fromisoformat(row["window_end"]): continue
         out.append({"feature":e["feature"],"published_date":day.isoformat(),
+                    "publisher":str(e.get("publisher") or parsed.hostname)[:120],
+                    "source_type":str(e.get("source_type") or "unspecified")[:40],
                     "title":str(e.get("title",""))[:240],"excerpt":str(e.get("excerpt",""))[:400],
                     "source_url":url,"event_type":str(e.get("event_type",""))[:80],
                     "amount_text":str(e.get("amount_text",""))[:100]})
@@ -161,10 +191,10 @@ def dashboard(ticker,period):
     if not row: return {**base,"status":"unavailable","reason":"no_verified_feature_snapshot"}
     x=values(row)
     ref,score,features=explain(model,x)
-    return {**base,"status":"available","score":score,"baseline_score":ref,
+    return {**base,**score_summary(row,score),"baseline_score":ref,
             "industry":row.get("industry_name"),"window_start":row["window_start"],"window_end":row["window_end"],
             "feature_spec_id":row["feature_spec_id"],"source_set_id":row["source_set_id"],
             "observed_features":int(np.isfinite(x).sum()),"total_features":7,
             "explanation_method":"exact_fixed_median_shapley",
             "features":features,
-            "evidence":safe_evidence(row),"invalid_snapshot_rows":invalid}
+            "evidence":safe_evidence(row),"evidence_scope":"linked_snapshot_records_only","invalid_snapshot_rows":invalid}
