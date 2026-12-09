@@ -28,3 +28,9 @@ Dedicated forecast page: next calendar quarter by default; historical cutoff ass
 Peer ranking is not required or displayed, and is not computed on this dashboard request. The optional rank helper is retained for research.
 GET /api/v1/financial/news-rf7/companies/{ticker}/{period}; Flask same-origin mirror /api/financial/news-rf7/companies/{ticker}/{period}. The forecast selector specifies a target quarter, not the type of an already published report. The snapshot observation end must not be after today's Taipei date or on/after the target quarter start. The endpoint reads verified feature snapshots only; it does not fetch live news or compute the original training-compatible features yet.
 Test from fintrust_backend: python -m pytest tests/test_news_rf7_dashboard.py -q.
+
+
+## Member watchlist and provenance UI
+The forecast page includes a follow action using the existing authenticated member watchlist. Member dashboard requests batches of up to 50 tickers from POST /api/financial/news-rf7/watchlist (FastAPI /api/v1/financial/news-rf7/watchlist), using the same model, snapshot, target quarter and display_score mapping as the individual detail page. Missing data remains unavailable. The UI supports sorting, refreshing and opening details. This is not scheduled monitoring and does not generate new model-based email alerts or historical changes. Existing notification preferences remain independent.
+
+Evidence accepts publisher and source_type (news/disclosure) and the original source_url. Actual linked records are grouped by publisher hostname; the official reference portals are explicitly not collection evidence. Links do not imply complete historical source coverage. The unfinished news verification page is removed from primary navigation, home shortcuts and search routing. Its original page and backend are retained; direct legacy URLs are not access-controlled.
