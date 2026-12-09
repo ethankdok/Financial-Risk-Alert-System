@@ -14,6 +14,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r fintrust_backend/requirements.txt pytest
-      - run: node --check ft-news-rf7.js && node --check ft-mops-report.js
+      - run: node --check ft-news-rf7.js && node --check ft-risk-forecast.js && node --check ft-site.js && node --check ft-i18n.js && node --check ft-mops-report.js
       - run: python -m py_compile financial_routes.py fintrust_backend/app/routers/news_rf7.py
       - run: cd fintrust_backend && python -m pytest tests/test_news_rf7_dashboard.py -q
