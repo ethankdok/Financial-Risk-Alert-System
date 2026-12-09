@@ -83,7 +83,10 @@ def create_forecast_job(ticker: str = PathParam(..., pattern=r"^\d{4,6}$"), targ
 @router.get("/forecast/jobs/{job_id}")
 def forecast_job(job_id: str = PathParam(..., pattern=r"^[a-f0-9]{32}$")):
     from app.services import forecast_jobs
-    return forecast_jobs.get(job_id)
+    result = forecast_jobs.get(job_id)
+    if result["status"] == "failed":
+        raise HTTPException(result.get("error_status", 503), result.get("message", "目前無法完成預警分析，請稍後再試"))
+    return result
 
 @router.post("/forecast/jobs/{job_id}/cancel")
 def cancel_forecast_job(job_id: str = PathParam(..., pattern=r"^[a-f0-9]{32}$")):
