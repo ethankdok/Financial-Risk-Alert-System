@@ -1,0 +1,5 @@
+requests>=2.31,<3
+beautifulsoup4>=4.12,<5
+trafilatura>=1.12,<3
+pypdf>=4,<7
+openpyxl>=3.1,<4
