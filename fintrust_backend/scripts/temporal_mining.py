@@ -18,7 +18,7 @@ Rules enforced here (each one is covered by tests/test_temporal_mining.py):
 """
 from __future__ import annotations
 
-import argparse, csv, json, re, sqlite3
+import argparse, csv, json, re, sqlite3, sys
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -260,6 +260,16 @@ def metrics(y, prob, thr=0.5):
                 positives=int(y.sum()), n=len(y), confusion_matrix=confusion_matrix(y, pred, labels=[0, 1]).tolist())
 
 
+def _auc(y, s):
+    """ROC-AUC as the Mann-Whitney statistic (ties get half credit); equals sklearn's roc_auc_score, ~30x faster for the
+    thousands of permutation draws."""
+    from scipy.stats import rankdata
+    r = rankdata(s)
+    n1 = int(y.sum())
+    n0 = len(y) - n1
+    return (r[y == 1].sum() - n1 * (n1 + 1) / 2) / (n1 * n0)
+
+
 def fold_report(y, score, groups, seed=42, n_boot=1000, n_perm=1000):
     """Scores from different leave-one-industry-out folds are not comparable, so pooling them (the old way) can even
     give a majority-class dummy a ROC-AUC far from 0.5. Here every industry fold is scored alone: how high does the
@@ -285,7 +295,7 @@ def fold_report(y, score, groups, seed=42, n_boot=1000, n_perm=1000):
     idx = [np.where((groups == f["group"]) )[0] for f in folds]
     perm = []
     for _ in range(n_perm):
-        a = [roc_auc_score(y[ix], rng.permutation(score[ix])) for ix in idx]
+        a = [_auc(y[ix], rng.permutation(score[ix])) for ix in idx]
         perm.append(np.mean(a))
     obs = float(auc.mean())
     # rank-normalised pooled score: within-fold percentile, comparable across folds
@@ -301,7 +311,7 @@ def fold_report(y, score, groups, seed=42, n_boot=1000, n_perm=1000):
                 note="CI resamples industry folds; with ~7 positives it is wide by construction.")
 
 
-def evaluate(rows, ev_by_sample, seed=42, include_body=False):
+def evaluate(rows, ev_by_sample, seed=42, include_body=False, n_boot=1000, n_perm=1000, label=""):
     """Leave-one-industry-out. Industry (not target quarter) is the group so a control company never sits in both
     train and test, and cases sharing an industry are held out together."""
     from sklearn.cluster import KMeans
@@ -387,7 +397,8 @@ def evaluate(rows, ev_by_sample, seed=42, include_body=False):
                 m = model.__class__(**model.get_params()).fit(A, y[tr])
                 oof[te] = m.predict_proba(B)[:, 1] if hasattr(m, "predict_proba") else 1 / (1 + np.exp(-np.clip(m.decision_function(B), -50, 50)))
             res = metrics(y, oof)
-            res["per_fold"] = fold_report(y, oof, groups, seed)
+            res["per_fold"] = fold_report(y, oof, groups, seed, n_boot, n_perm)
+            print(f"[{label or 'all'}] {sname}|{mname}: macro AUC {res['per_fold'].get('macro_roc_auc', float('nan')):.3f}", file=sys.stderr, flush=True)
             out["results"][f"{sname}|{mname}"] = res
             for r, sc, g in zip(use, oof, groups):
                 preds.append(dict(feature_set=sname, model=mname, ticker=r["ticker"], target_quarter=r["target_quarter"],
@@ -414,7 +425,7 @@ def write_csv(path, rows):
         w.writerows(rows)
 
 
-def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None, body_cap=15, body_tickers=None):
+def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None, body_cap=15, body_tickers=None, n_boot=1000, n_perm=1000):
     bad = set(sources) & SNAPSHOT_ONLY_SOURCES
     if bad or not set(sources) <= HISTORICAL_SOURCES | SNAPSHOT_ONLY_SOURCES:
         raise ValueError(f"sources {sorted(bad) or sorted(set(sources) - HISTORICAL_SOURCES)} cannot be used as training features: "
@@ -448,8 +459,8 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                   excluded_samples=[dict(ticker=r["ticker"], target_quarter=r["target_quarter"], y=r["y"],
                                          reason=r["coverage_blockers"] or "no events in window")
                                     for r in rows if not r["eligible"]][:200],
-                  clustering=cl, supervised=evaluate(rows, evs),
-                  supervised_body_subset=evaluate(sub_rows, evs, include_body=True),
+                  clustering=cl, supervised=evaluate(rows, evs, n_boot=n_boot, n_perm=n_perm, label="all companies, headline features"),
+                  supervised_body_subset=evaluate(sub_rows, evs, include_body=True, n_boot=n_boot, n_perm=n_perm, label="body subset"),
                   body_subset=dict(rule=f"companies whose bodies were fetched ({body_src}); body features use at most {body_cap} bodies "
                                        "per sample, 365 days, risk-named titles, >=60 chars, same-day duplicates once",
                                    samples=len(sub_rows), positives=sum(r["y"] for r in sub_rows),
@@ -486,6 +497,8 @@ def main():
     a.add_argument("--financials")
     a.add_argument("--out", default="data/mining")
     a.add_argument("--months", type=int, default=24)
+    a.add_argument("--n-boot", type=int, default=1000, help="bootstrap draws over industry folds (200 for a quick look)")
+    a.add_argument("--n-perm", type=int, default=1000, help="permutation draws for the p-value (200 for a quick look)")
     a.add_argument("--body-cap", type=int, default=15, help="at most N bodies per sample (365 days, risk-named titles); same for every company")
     a.add_argument("--gdelt", action="store_true", help="add GDELT tone features from <fresh>/gdelt_news_candidates.jsonl (needs --fresh)")
     a.add_argument("--sources", help="comma list of event sources used as features (default: mops; curated for --curated)")
@@ -497,7 +510,7 @@ def main():
         raise SystemExit("--gdelt given but no usable <fresh>/gdelt_news_candidates.jsonl rows; run download_news.py --execute first")
     sub = Path(x.fresh) / "details_subset.json" if x.fresh else None
     body_tickers = set(json.loads(sub.read_text(encoding="utf-8"))) if sub and sub.exists() else None
-    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd, x.body_cap, body_tickers),
+    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd, x.body_cap, body_tickers, x.n_boot, x.n_perm),
                      ensure_ascii=False, indent=2, default=float))
 
 

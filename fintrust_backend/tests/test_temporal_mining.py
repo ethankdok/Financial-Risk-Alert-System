@@ -128,3 +128,13 @@ def test_fold_report_scores_each_industry_alone():
     flat = fold_report(y, np.zeros(8), g, n_boot=200, n_perm=200)
     assert flat["macro_roc_auc"] == 0.5 and flat["pooled_rank_roc_auc"] == 0.5
     assert rep["permutation_p_value"] < flat["permutation_p_value"]
+
+
+def test_fast_auc_equals_sklearn_including_ties():
+    from sklearn.metrics import roc_auc_score
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        y = np.r_[np.ones(3, int), np.zeros(9, int)]
+        s = rng.integers(0, 5, 12).astype(float)  # many ties
+        assert abs(m._auc(y, s) - roc_auc_score(y, s)) < 1e-12
+
