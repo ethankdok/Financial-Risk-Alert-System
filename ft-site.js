@@ -75,10 +75,11 @@
     var q=String(raw||"").trim();if(!q)return false;
     var matched=window.FTCompanies?.findInText?.(q);
     var ticker=extractTicker(q)||(matched?.ticker||"");
-    var alone=/^\d{4,6}(?:\s+[^\d]{1,30})?$/.test(q)||!!(matched&&[
+    var alone=/^\d{4,6}$/.test(q)||!!(matched&&[
       matched.name,matched.fullName,matched.ticker,matched.ticker+" "+matched.name
     ].some(function(v){return String(v||"").trim().normalize("NFKC").replace(/\s+/g,"")===q.normalize("NFKC").replace(/\s+/g,"");}));
-    var intent=alone?"audit":detectIntent(q);
+    var detected=detectIntent(q);
+    var intent=detected==="forecast"?"forecast":alone?"audit":detected;
     if(intent==="hidden"||!ticker){var input=document.getElementById("ft-home-query");if(input){input.setCustomValidity(L("請輸入公司代號或名稱，並選擇企業健檢或財報風險預警。","Enter a company ticker or name for Company Health or Financial Risk Forecast."));input.reportValidity();input.setCustomValidity("");}return true;}
     var target=intent==="forecast"?"financial-risk-forecast.html":"financial-audit.html";
     try{if(!alone)sessionStorage.setItem("ft:pending-query",q);else sessionStorage.removeItem("ft:pending-query");}catch(e){}
