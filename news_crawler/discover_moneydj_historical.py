@@ -125,12 +125,17 @@ def main():
     p.add_argument("--codes",default="",help="comma-separated company IDs for a pilot")
     p.add_argument("--limit-companies",type=int,default=0)
     p.add_argument("--max-pages",type=int,default=2)
+    p.add_argument("--names",type=Path,help="CSV: ticker,name; historical legal-name search is often narrower")
     p.add_argument("--delay",type=float,default=3.0)
     args=p.parse_args()
     with args.manifest.open(encoding="utf-8-sig",newline="") as f: rows=list(csv.DictReader(f))
     allowed={v.strip() for v in args.codes.split(",") if v.strip()}
     if allowed: rows=[r for r in rows if r["ticker"] in allowed]
     if args.limit_companies: rows=rows[:args.limit_companies]
+    names={}
+    if args.names:
+        with args.names.open(encoding="utf-8-sig",newline="") as f:
+            names={r["ticker"]:r.get("name","").strip() for r in csv.DictReader(f)}
     client=SearchClient(delay=args.delay)
     candidates=[];audits=[];seen=set()
     for i,row in enumerate(rows,1):
@@ -138,7 +143,7 @@ def main():
         cutoff=d(row["prediction_cutoff"]);start=cutoff-dt.timedelta(days=730)
         hits=[];days=[];attempts=0;status="NO_MATCH_IN_SEARCH_PAGES";error=""
         for page in range(1,args.max_pages+1):
-            body,url,rc,err=client.get(alias,page)
+            body,url,rc,err=client.get(names.get(code) or alias,page)
             attempts+=1
             if rc!="OK":
                 status,error=rc,err
