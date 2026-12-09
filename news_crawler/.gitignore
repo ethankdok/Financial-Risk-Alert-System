@@ -1,0 +1,6 @@
+results_fulltext/
+*.xlsx
+*.csv
+*.jsonl
+articles/
+__pycache__/
