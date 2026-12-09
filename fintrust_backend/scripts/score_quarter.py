@@ -102,7 +102,8 @@ def score_live(fresh: Path, export_dir: Path, tickers, target: str, as_of: dt.da
                 continue  # content model only for companies with usable announcement bodies
             score = float(bundle.score([row], [doc])[0])
             idx = em.to_index(score, card["models"][key]["reference_scores"])
-            rec[key] = dict(score=round(score, 4), index=idx, level=em.level_of(idx), drivers=bundle.drivers(row, doc))
+            rec[key] = dict(score=round(score, 4), index=idx, level=em.level_of(idx), drivers=bundle.drivers(row, doc),
+                           features=bundle.feature_detail(row, doc))
         records.append(rec)
     return records
 

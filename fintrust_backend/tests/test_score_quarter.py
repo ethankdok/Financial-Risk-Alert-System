@@ -42,6 +42,13 @@ def test_record_shape_and_historical_mode(exported):
         m = rec[key]
         assert 0 <= m["index"] <= 100 and m["level"] in ("low", "medium", "elevated", "high") and isinstance(m["drivers"], list)
     assert rec["n_events"] == len(rec["evidence"]) > 0
+    for key in ("headline", "content"):
+        feats = rec[key]["features"]
+        assert len(feats) > 10 and len({f["feature"] for f in feats}) == len(feats)
+        assert all({"feature", "value", "typical", "push", "importance"} <= set(f) for f in feats)
+        by = {f["feature"]: f for f in feats}
+        for d in rec[key]["drivers"]:  # the short list is a subset of the full table, with the same push
+            assert by[d["feature"]]["push"] == d["push"] and by[d["feature"]]["value"] == d["value"]
     e = rec["evidence"][0]
     assert {"title", "published_at", "source_url", "event_type", "topics"} <= set(e) and "text" not in e and "body_text" not in e
 

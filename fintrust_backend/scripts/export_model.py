@@ -91,6 +91,25 @@ class Bundle:
         out.sort(key=lambda x: -x[1])
         return [dict(feature=f, push=round(d, 4), value=None if not np.isfinite(v) else float(v)) for f, d, v in out[:k] if d > 0]
 
+    def feature_detail(self, row, doc):
+        """Every feature the model reads: this company's value, the training median, and the signed score change when the value is
+        replaced by that median (push > 0 raises the score, push < 0 lowers it). Same occlusion as drivers(), over all features."""
+        full = self.score([row], [doc])[0]
+        alts = []
+        for j, c in enumerate(self.cols):
+            alt = dict(row)
+            alt[c] = self.base[j]
+            alts.append(alt)
+        drops = full - self.score(alts, [doc] * len(alts))
+        top = float(self.importance.max()) or 1.0
+        out = []
+        for j, c in enumerate(self.cols):
+            v, b = tm.num(row[c]), float(self.base[j])
+            out.append(dict(feature=c, value=float(v) if np.isfinite(v) else None, typical=b if np.isfinite(b) else None,
+                            push=round(float(drops[j]), 4), importance=round(float(self.importance[j]) / top, 3)))
+        out.sort(key=lambda d: (-abs(d["push"]), -d["importance"], d["feature"]))
+        return out
+
 
 def oof_scores(spec, cols, rows, docs):
     """Leave-one-industry-out scores: what the model said about a company it had never seen, nor its industry."""
