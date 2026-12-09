@@ -88,7 +88,7 @@ def sample_rows(s, root, skip_routine=False, window_days=WINDOW_DAYS, risk_only=
 
 
 def choose_controls(cohort, root, k, skip_routine=False, window_days=WINDOW_DAYS, risk_only=False):
-    """Matched subset: every case + the first k controls of its industry in fetch_order (a fixed pseudo-random order
+    """Matched subset: every case + the first k controls of its industry in fetch_order (companies whose bodies are already on disk first, then a fixed pseudo-random order
     by ticker hash, so the choice is reproducible and independent of the label). Controls with no usable listing rows
     (no MOPS record / not a public issuer / no events in the window) do not take a slot. k=0 keeps everyone."""
     if not k:
@@ -96,7 +96,10 @@ def choose_controls(cohort, root, k, skip_routine=False, window_days=WINDOW_DAYS
     keep = [s for s in cohort if s.get("y") in (1, "1") or s["ticker"] in CASES]
     industries = {s.get("industry") for s in keep}
     taken = {i: 0 for i in industries}
-    for s in sorted((s for s in cohort if s not in keep), key=lambda s: fetch_order(s["ticker"])):
+    def fetched(s):  # details already on disk: reuse them first (which companies got fetched earlier was set by the hash order)
+        return any((root / "details" / s["ticker"]).glob("*.json"))
+
+    for s in sorted((s for s in cohort if s not in keep), key=lambda s: (not fetched(s), fetch_order(s["ticker"]))):
         i = s.get("industry")
         if i in taken and taken[i] < k and sample_rows(s, root, skip_routine, window_days, risk_only):
             keep.append(s)

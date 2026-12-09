@@ -107,3 +107,15 @@ class TestFetchDetails(unittest.TestCase):
    self.assertEqual(len(fd.pick(cohort,root,0,False,0,365)),2)
    self.assertEqual(len(fd.pick(cohort,root,0,False,0,365,True)),1)
 
+ def test_controls_prefer_already_fetched(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);codes=['8084','1111','2222','3333']
+   for code in codes:
+    (root/'events'/code).mkdir(parents=True)
+    raw=f"seq_no.value='1';spoke_time.value='100000';spoke_date.value='20200301';co_id.value='{code}';TYPEK.value='sii';"
+    (root/'events'/code/'2020.json').write_text(json.dumps([dict(title='為子公司背書保證',raw_row=raw)],ensure_ascii=False),encoding='utf-8')
+   last=max(['1111','2222','3333'],key=fd.fetch_order)
+   (root/'details'/last).mkdir(parents=True);(root/'details'/last/'x.json').write_text('{}',encoding='utf-8')
+   cohort=[dict(ticker=c,target_quarter='2020Q4',industry='29',y=1 if c=='8084' else 0) for c in codes]
+   self.assertIn(last,[s['ticker'] for s in fd.choose_controls(cohort,root,1)])
+
