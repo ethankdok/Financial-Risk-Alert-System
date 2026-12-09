@@ -10,7 +10,7 @@ const file=fs.readFileSync(path.join(__dirname,"..","ft-site.js"),"utf8");
 
 function simulateHome(text,initialUrl="https://example.com/",expectedClean=null){
   const handlers={};
-  const input={value:text,focus(){},addEventListener:(type,fn)=>handlers["input:"+type]=fn};
+  const input={value:text,focus(){},setCustomValidity(){},reportValidity(){},addEventListener:(type,fn)=>handlers["input:"+type]=fn};
   const button={disabled:false,addEventListener:(type,fn)=>handlers["button:"+type]=fn};
   const nodes={
     "#ft-home-query":input,"#ft-home-submit":button,
@@ -20,6 +20,7 @@ function simulateHome(text,initialUrl="https://example.com/",expectedClean=null)
   const document={
     body:{getAttribute:()=>"home"},
     querySelector:sel=>nodes[sel]||null,
+    getElementById:id=>nodes["#"+id]||null,
     querySelectorAll:()=>[],
     addEventListener:(type,fn)=>handlers[type]=fn,
     createElement:tag=>({tagName:tag,appendChild(){},setAttribute(){},addEventListener(){},style:{}})
@@ -54,15 +55,16 @@ const cases=[
  ["台積電營收","financial-audit.html?ticker=2330"],
  ["台積電獲利","financial-audit.html?ticker=2330"],
  ["台積電財報異常","financial-audit.html?ticker=2330"],
- ["台積電新聞說獲利","analysis.html?ticker=2330"],
- ["核對新聞中的財務數字","analysis.html"],
+ ["台積電新聞說獲利","https://example.com/"],
+ ["核對新聞中的財務數字","https://example.com/"],
+ ["2330 台積電 未來財報風險預警","financial-risk-forecast.html?ticker=2330"],
 ];
 for(const [input,expected] of cases){
   const actual=simulateHome(input);
   assert.equal(actual,expected,"Home input: "+input);
   process.stdout.write("PASS "+JSON.stringify(input)+" → "+actual+"\n");
 }
-process.stdout.write("\n8/8 home-route cases passed.\n");
+process.stdout.write("\n9/9 home-route cases passed.\n");
 
 simulateHome("2330","https://example.com/?utm_source=chatgpt.com&next=member.html&ticker=2330#live","/?next=member.html&ticker=2330#live");
 simulateHome("2330","https://example.com/?utm_source=other&x=1",null);

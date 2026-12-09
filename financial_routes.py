@@ -71,6 +71,36 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         except FinTrustClientError as exc:
             return handle_error(exc)
 
+    @blueprint.post("/api/financial/news-rf7/watchlist")
+    def news_rf7_watchlist():
+        import re
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict):
+            return to_response({"success":False,"error":"Invalid request"},400)
+        tickers,period=body.get("tickers"),body.get("period")
+        if not isinstance(tickers,list) or not 1<=len(tickers)<=50 or any(not isinstance(t,str) or not re.fullmatch(r"\d{4,6}",t) for t in tickers) or not isinstance(period,str) or not re.fullmatch(r"20\d{2}Q[1-4]",period):
+            return to_response({"success":False,"error":"Invalid tickers or period"},400)
+        try:
+            result=get_client().request("POST","/api/v1/financial/news-rf7/watchlist",json_body={"tickers":tickers,"period":period})
+            response=to_response({"success":True,"data":result})
+            response.headers["Cache-Control"]="no-store"
+            return response
+        except FinTrustClientError as exc:
+            return handle_error(exc)
+
+    @blueprint.get("/api/financial/news-rf7/companies/<ticker>/<period>")
+    def news_rf7_dashboard(ticker,period):
+        import re
+        if not re.fullmatch(r"\d{4,6}",ticker) or not re.fullmatch(r"20\d{2}Q[1-4]",period):
+            return to_response({"success":False,"error":"Invalid company or period"},400)
+        try:
+            data=get_client().request("GET","/api/v1/financial/news-rf7/companies/"+ticker+"/"+period)
+            response=to_response({"success":True,"data":data})
+            response.headers["Cache-Control"]="no-store"
+            return response
+        except FinTrustClientError as exc:
+            return handle_error(exc)
+
     @blueprint.get("/api/financial/live-query/health")
     def live_query_health():
         return job_proxy("GET", "/health", timeout=15.0)
