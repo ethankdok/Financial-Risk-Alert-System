@@ -1,0 +1,59 @@
+name: FinTrust 192 control companies historical news URL discovery
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths:
+      - '.github/workflows/control192-full-discovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  discover-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install only discovery dependencies
+        run: python -m pip install requests beautifulsoup4
+      - name: Verify exactly 192 controls and company names
+        run: |
+          python - <<'PY'
+          import csv
+          with open('news_crawler/control_manifest_192.csv', encoding='utf-8-sig') as f: c=list(csv.DictReader(f))
+          with open('news_crawler/control_fullnames_192.csv', encoding='utf-8-sig') as f: n=list(csv.DictReader(f))
+          cs={r['ticker'] for r in c}
+          ns={r['ticker'] for r in n}
+          assert len(c)==192 and len(cs)==192 and len(n)==192 and cs==ns
+          assert all(r['label_status']=='provisional_zero' for r in c)
+          print('Control cohort matches 192 unique Y=0 provisional company codes')
+          PY
+      - name: Discover historical article URLs from MoneyDJ indexes
+        run: |
+          python news_crawler/discover_moneydj_historical.py --manifest news_crawler/control_manifest_192.csv --names news_crawler/control_fullnames_192.csv --max-pages 2 --delay 3 --out news_crawler/control_moneydj_192
+      - name: Report actual company and article URL coverage
+        if: always()
+        run: |
+          python - <<'PY'
+          import csv,collections,pathlib
+          base=pathlib.Path('news_crawler/control_moneydj_192')
+          for f in ('moneydj_candidates.csv','moneydj_search_audit.csv'):
+            p=base/f
+            if not p.exists():print(f,'missing');continue
+            with p.open(encoding='utf-8-sig') as h:rows=list(csv.DictReader(h))
+            print(f, len(rows))
+            if f=='moneydj_candidates.csv':
+              print('companies_with_candidate_url',len({r['ticker'] for r in rows}))
+            else:
+              print('status_by_company',dict(collections.Counter(r['status'] for r in rows)))
+          PY
+      - name: Upload URLs and search audit only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrust-control192-historical-news-urls
+          if-no-files-found: warn
+          retention-days: 7
+          path: news_crawler/control_moneydj_192/
