@@ -255,6 +255,45 @@ def metrics(y, prob, thr=0.5):
                 positives=int(y.sum()), n=len(y), confusion_matrix=confusion_matrix(y, pred, labels=[0, 1]).tolist())
 
 
+def fold_report(y, score, groups, seed=42, n_boot=2000, n_perm=2000):
+    """Scores from different leave-one-industry-out folds are not comparable, so pooling them (the old way) can even
+    give a majority-class dummy a ROC-AUC far from 0.5. Here every industry fold is scored alone: how high does the
+    positive rank among its own same-industry controls? Folds are then averaged, with a bootstrap CI over folds and a
+    permutation p-value (scores shuffled inside each fold)."""
+    from sklearn.metrics import average_precision_score, roc_auc_score
+    from scipy.stats import rankdata
+    rng = np.random.default_rng(seed)
+    folds = []
+    for g in sorted(set(groups)):
+        i = groups == g
+        if y[i].sum() > 0 and (1 - y[i]).sum() > 0:
+            folds.append(dict(group=str(g), n=int(i.sum()), positives=int(y[i].sum()), roc_auc=float(roc_auc_score(y[i], score[i])),
+                              pr_auc=float(average_precision_score(y[i], score[i])), base_rate=float(y[i].mean())))
+    if not folds:
+        return {"folds": [], "note": "no fold has both classes"}
+    auc = np.array([f["roc_auc"] for f in folds])
+    pr = np.array([f["pr_auc"] for f in folds])
+    base = np.array([f["base_rate"] for f in folds])
+    boot = [auc[rng.integers(0, len(auc), len(auc))].mean() for _ in range(n_boot)]
+    idx = [np.where((groups == f["group"]) )[0] for f in folds]
+    perm = []
+    for _ in range(n_perm):
+        a = [roc_auc_score(y[ix], rng.permutation(score[ix])) for ix in idx]
+        perm.append(np.mean(a))
+    obs = float(auc.mean())
+    # rank-normalised pooled score: within-fold percentile, comparable across folds
+    pooled = np.zeros(len(y))
+    for g in set(groups):
+        i = groups == g
+        pooled[i] = rankdata(score[i]) / i.sum()
+    return dict(folds=folds, n_folds=len(folds),
+                macro_roc_auc=obs, macro_roc_auc_ci95=[float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5))],
+                macro_pr_auc=float(pr.mean()), macro_base_rate=float(base.mean()),
+                permutation_p_value=float((np.sum(np.array(perm) >= obs) + 1) / (n_perm + 1)),
+                pooled_rank_roc_auc=float(roc_auc_score(y, pooled)), pooled_rank_pr_auc=float(average_precision_score(y, pooled)),
+                note="CI resamples industry folds; with ~7 positives it is wide by construction.")
+
+
 def evaluate(rows, ev_by_sample, seed=42):
     """Leave-one-industry-out. Industry (not target quarter) is the group so a control company never sits in both
     train and test, and cases sharing an industry are held out together."""
@@ -296,6 +335,8 @@ def evaluate(rows, ev_by_sample, seed=42):
               "svm_linear": SVC(C=.5, kernel="linear", class_weight="balanced"),
               "random_forest": RandomForestClassifier(200, max_depth=3, min_samples_leaf=2, class_weight="balanced", random_state=seed)}
     out = {"groups": sorted(ok), "n": len(y), "positives": int(y.sum()), "imbalance": "class_weight only (SMOTE not used)", "results": {}}
+    preds = []
+    out["_predictions"] = preds
     for sname, (X, cluster) in sets.items():
         for mname, model in models.items():
             if mname == "dummy_prior" and sname != "text_event":
@@ -317,7 +358,12 @@ def evaluate(rows, ev_by_sample, seed=42):
                         A, B = np.c_[A, f(tr)], np.c_[B, f(te)]
                 m = model.__class__(**model.get_params()).fit(A, y[tr])
                 oof[te] = m.predict_proba(B)[:, 1] if hasattr(m, "predict_proba") else 1 / (1 + np.exp(-np.clip(m.decision_function(B), -50, 50)))
-            out["results"][f"{sname}|{mname}"] = metrics(y, oof)
+            res = metrics(y, oof)
+            res["per_fold"] = fold_report(y, oof, groups, seed)
+            out["results"][f"{sname}|{mname}"] = res
+            for r, sc, g in zip(use, oof, groups):
+                preds.append(dict(feature_set=sname, model=mname, ticker=r["ticker"], target_quarter=r["target_quarter"],
+                                  industry=g, y=r["y"], score=float(sc)))
     return out
 
 
@@ -365,6 +411,16 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                            "Controls are provisional zeros; Y labels of controls are not verified.",
                            "Financial columns use statutory-deadline availability, not verified filed_at.",
                            "GDELT columns (gd_*) are numeric tone of English-organisation-name matches; counts are lower bounds."])
+    sup = report["supervised"]
+    write_csv(out / "predictions.csv", sup.pop("_predictions", []) if isinstance(sup, dict) else [])
+    import platform, sklearn, scipy, datetime as _dt
+    (out / "run_config.json").write_text(json.dumps(dict(
+        run_at=_dt.datetime.now().isoformat(timespec="seconds"), seed=42, months=months, sources=list(sources), gdelt=bool(gdelt),
+        imbalance="class_weight=balanced; SMOTE not used", validation="leave-one-industry-out, scored per fold",
+        python=platform.python_version(), numpy=np.__version__, sklearn=sklearn.__version__, scipy=scipy.__version__,
+        models=dict(logreg_l2="LogisticRegression(C=.2,class_weight=balanced)", svm_linear="SVC(C=.5,linear,class_weight=balanced)",
+                    random_forest="RandomForest(200,max_depth=3,min_samples_leaf=2,class_weight=balanced)", dummy_prior="prior")),
+        ensure_ascii=False, indent=2), encoding="utf-8")
     write_csv(out / "samples_features.csv", rows)
     write_csv(out / "panel_monthly.csv", panel)
     (out / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=float), encoding="utf-8")

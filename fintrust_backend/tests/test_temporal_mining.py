@@ -113,3 +113,17 @@ def test_company_with_no_mops_history_is_excluded_with_a_reason_not_treated_as_q
     status = {f"mops:2358:{y}": "source_not_public_issuer" for y in (2020, 2021, 2022)}
     row, _ = m.sample_row(s, {}, {}, status)
     assert row["eligible"] is False and row["coverage_blockers"] == "source_not_public_issuer"
+
+
+def test_fold_report_scores_each_industry_alone():
+    import numpy as np
+    from scripts.temporal_mining import fold_report
+    # two industries; scores live on different scales, which is what broke pooling
+    y = np.array([1, 0, 0, 0, 1, 0, 0, 0])
+    g = np.array(["a"] * 4 + ["b"] * 4)
+    good = np.array([.9, .1, .2, .3, 90, 10, 20, 30.0])
+    rep = fold_report(y, good, g, n_boot=200, n_perm=200)
+    assert rep["n_folds"] == 2 and rep["macro_roc_auc"] == 1.0 and rep["pooled_rank_roc_auc"] == 1.0
+    flat = fold_report(y, np.zeros(8), g, n_boot=200, n_perm=200)
+    assert flat["macro_roc_auc"] == 0.5 and flat["pooled_rank_roc_auc"] == 0.5
+    assert rep["permutation_p_value"] < flat["permutation_p_value"]
