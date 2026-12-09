@@ -31,7 +31,6 @@
     var current=(page==="member"||page==="member-demo")?"member":page;
     var links=[
       ["home","index.html","nav.home"],
-      ["integrated","analysis.html","nav.newsVerification"],
       ["audit","financial-audit.html","nav.companyHealth"],
       ["forecast","financial-risk-forecast.html","nav.futureRisk"],
       ["member","member.html","nav.member"]
@@ -70,7 +69,7 @@
     var fin=/財報|財務|異常|稽核|beneish|dechow|m.score|f.score|比率|現金流|應收|重編|xbrl|財報不實|營收|營業|獲利|淨利|毛利|負債|資產|eps|roe|roa|營運|償債|存貨/.test(q);
     if(/(預警|未來|下一季|下季|提前|預測|forecast|future|early.warning)/i.test(q)&&fin)return "forecast";
     if(fin&&!news)return "audit";
-    return "integrated";
+    return "hidden";
   }
   function routeQuery(raw){
     var q=String(raw||"").trim();if(!q)return false;
@@ -80,8 +79,8 @@
       matched.name,matched.fullName,matched.ticker,matched.ticker+" "+matched.name
     ].some(function(v){return String(v||"").trim().normalize("NFKC").replace(/\s+/g,"")===q.normalize("NFKC").replace(/\s+/g,"");}));
     var intent=alone?"audit":detectIntent(q);
-    if(!ticker&&intent==="audit"&&q.length>20)intent="integrated";
-    var target=intent==="forecast"?"financial-risk-forecast.html":intent==="audit"?"financial-audit.html":"analysis.html";
+    if(intent==="hidden"||!ticker){var input=document.getElementById("ft-home-query");if(input){input.setCustomValidity(L("請輸入公司代號或名稱，並選擇企業健檢或財報風險預警。","Enter a company ticker or name for Company Health or Financial Risk Forecast."));input.reportValidity();input.setCustomValidity("");}return true;}
+    var target=intent==="forecast"?"financial-risk-forecast.html":"financial-audit.html";
     try{if(!alone)sessionStorage.setItem("ft:pending-query",q);else sessionStorage.removeItem("ft:pending-query");}catch(e){}
     var params=new URLSearchParams();
     if(ticker)params.set("ticker",ticker);
