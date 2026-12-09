@@ -2,7 +2,7 @@
 from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import hashlib, io, json, math, os, re, time
 from urllib.parse import urlsplit
 import numpy as np
@@ -59,12 +59,12 @@ def values(row):
 
 def validate_row(r):
     if not re.fullmatch(r"\d{4,6}",r["ticker"]): raise ValueError("invalid_ticker")
-    if not all(isinstance(r[k],str) and r[k].strip() for k in ("industry_code","industry_name","feature_spec_id","source_set_id")):
+    if not all(isinstance(r[k],str) and r[k].strip() for k in ("feature_spec_id","source_set_id")):
         raise ValueError("missing_provenance")
     if not r.get("training_feature_parity_verified") or not r.get("coverage_verified"):
         raise ValueError("unverified_features")
     start,end=date.fromisoformat(r["window_start"]),date.fromisoformat(r["window_end"])
-    if start>end or end>=quarter_start(r["period"]): raise ValueError("invalid_window")
+    if start>end or end>=quarter_start(r["period"]) or end>datetime.now(timezone(timedelta(hours=8))).date(): raise ValueError("invalid_window")
     values(r)
     return r
 
@@ -162,9 +162,9 @@ def dashboard(ticker,period):
     x=values(row)
     ref,score,features=explain(model,x)
     return {**base,"status":"available","score":score,"baseline_score":ref,
-            "industry":row["industry_name"],"window_start":row["window_start"],"window_end":row["window_end"],
+            "industry":row.get("industry_name"),"window_start":row["window_start"],"window_end":row["window_end"],
             "feature_spec_id":row["feature_spec_id"],"source_set_id":row["source_set_id"],
             "observed_features":int(np.isfinite(x).sum()),"total_features":7,
             "explanation_method":"exact_fixed_median_shapley",
-            "features":features,"peer":rank(model,row,rows.values(),score),
+            "features":features,
             "evidence":safe_evidence(row),"invalid_snapshot_rows":invalid}
