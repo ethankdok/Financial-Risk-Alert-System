@@ -1,4 +1,4 @@
-name: FinTrust 30 control-history articles full-text extraction
+name: FinTrust 30 control-history articles full-text extraction (cleaned)
 on:
   push:
     branches: [feature/news-fulltext-crawler-120]
