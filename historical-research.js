@@ -130,7 +130,7 @@
       <td><span class="badge">${escapeHtml(e.evidence_tier)}</span></td><td>${safeLink(e.source_url)}</td></tr>`).join('');
     const hypotheses = (data.hypotheses || []).map((h) => `<li>${escapeHtml(h.statement)}
       <span class="badge unverified" title="${escapeHtml((data.hypothesis_source || {}).basis)}">研究假說（法律分類未驗證）</span></li>`).join('');
-    return `<h2>${escapeHtml(data.company_name)}（${escapeHtml(data.ticker)}）歷史稽核研究案例</h2>
+    return `<h2>${escapeHtml(data.company_name)}（${escapeHtml(data.ticker)}）歷史稽核研究個案</h2>
       <p><span class="badge not-applicable">非正式公司清單（production_universe=false）</span>
       ${(data.supported_modes || []).map((m) => `<span class="badge mode">${escapeHtml(m)}</span>`).join(' ')}</p>
       <div class="grid">

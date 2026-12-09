@@ -232,7 +232,7 @@
     if(r.data_shift){
       var d=r.data_shift;var summary=node("div",null,"ft-finding");summary.appendChild(node("strong","法說會／財報敘述差異"));
       summary.appendChild(para("比較期間："+(d.period_1||"—")+" → "+(d.period_2||"—")+"；狀態："+(d.status||"未知")));
-      if(d.metrics)summary.appendChild(para("JSD："+(d.metrics.jsd==null?"—":d.metrics.jsd)+"；Cosine："+(d.metrics.cosine_similarity==null?"—":d.metrics.cosine_similarity)+"。這些是文字差異指標，不是造假機率。"));
+      if(d.metrics)summary.appendChild(para("JSD："+(d.metrics.jsd==null?"—":d.metrics.jsd)+"；Cosine："+(d.metrics.cosine_similarity==null?"—":d.metrics.cosine_similarity)+"。這些指標衡量文字差異。"));
       cross.appendChild(summary);
     }
     container.appendChild(cross);

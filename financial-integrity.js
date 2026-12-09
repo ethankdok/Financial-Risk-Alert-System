@@ -29,10 +29,10 @@
   var METRIC_TEXT = {revenue: "營業收入", accounts_receivable: "應收帳款淨額", net_income: "本期淨利",
     operating_cash_flow: "營業活動現金流量", total_assets: "資產總計"};
   var METHODS = [
-    ["Beneish (1999) The Detection of Earnings Manipulation", "10.2469/faj.v55.n5.2296", "already implemented（歷史研究案例）／正式公司：readiness only",
+    ["Beneish (1999) The Detection of Earnings Manipulation", "10.2469/faj.v55.n5.2296", "already implemented（歷史研究個案）／正式公司：readiness only",
       "8 變數 M-Score；本頁只呈現可計算性與缺漏清單，不以 1785 研究分數替代。"],
     ["Dechow, Ge, Larson & Sloan (2011) Predicting Material Accounting Misstatements", "10.1111/j.1911-3846.2010.01041.x",
-      "already implemented（歷史研究案例）／正式公司：readiness only", "Table 7 Model 1 F-Score（不是 Piotroski F-score），無台灣驗證門檻。"],
+      "already implemented（歷史研究個案）／正式公司：readiness only", "Table 7 Model 1 F-Score（不是 Piotroski F-score），無台灣驗證門檻。"],
     ["Brazel, Jones & Zimbelman (2009) Using Nonfinancial Measures to Assess Fraud Risk", "10.1111/j.1475-679X.2009.00349.x",
       "design inspiration（F4 readiness only）", "需同口徑兩年非財務指標；目前無經驗證資料，F1/F2 不是 Brazel 複製。"],
     ["Larcker & Zakolyukina (2012) Detecting Deceptive Discussions in Conference Calls", "10.1111/j.1475-679X.2012.00450.x",
@@ -290,7 +290,7 @@
     var target = document.getElementById("modelsBody");
     clear(target);
     target.appendChild(el("h2", {text: "文獻模型可計算性（Beneish 1999／Dechow et al. 2011）"}));
-    target.appendChild(el("p", {className: "muted", text: "沿用已驗收的計分核心（公式未修改）。正式公司沒有依文獻輸入證據政策凍結的輸入時，分數為空並列出缺漏；不使用 1785 歷史研究案例分數替代。"}));
+    target.appendChild(el("p", {className: "muted", text: "沿用已驗收的計分核心（公式未修改）。正式公司沒有依文獻輸入證據政策凍結的輸入時，分數為空並列出缺漏；不使用 1785 歷史研究個案分數替代。"}));
     if (!r.paper_models.length) { target.appendChild(el("div", {className: "state", text: "未要求此分區。"})); return; }
     r.paper_models.forEach(function (m) {
       var box = el("article", {className: "finding"},

@@ -2164,7 +2164,7 @@ document.addEventListener('DOMContentLoaded', () => {
     mops_listing: '公開資訊觀測站（MOPS）公告',
     mops_conference_pdf: '公開資訊觀測站（MOPS）法說會文件',
     metadata_placeholder: '公開資訊觀測站（MOPS）查詢入口，僅有基本資料',
-    demo_fixture: '示範資料（非官方即時資料）',
+    demo_fixture: '非即時資料（非官方來源）',
     unknown: '來源未分類',
   };
   const AVAILABILITY_LABELS = {

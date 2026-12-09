@@ -2,7 +2,8 @@
 With FINTRUST_LAYOUT_EXPORT_DIR, render the private exported scores locally;
 otherwise use explicit synthetic API records. No production login or network.
 """
-import json, os, re, sys
+import json, os, re, sys, io, math
+from PIL import Image
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from threading import Thread
@@ -81,13 +82,20 @@ def main():
             tracks=page.locator(".radar-track").evaluate_all("(els)=>els.map(e=>e.getBoundingClientRect().x)")
             assert max(tracks)-min(tracks)<=1,(width,tracks)
             checks={"forecast":no_overflow("forecast"),"search":{"input":b1,"button":b2},"accordion":geom}
-            page.locator(".radar-page").screenshot(path=str(OUT/f"{width}-search.png"),animations="disabled") if False else page.locator("#ft-radar-form").screenshot(path=str(OUT/f"{width}-search.png"),animations="disabled")
-            page.locator("#ft-disclosure-radar").screenshot(path=str(OUT/f"{width}-result.png"),animations="disabled")
+            def capture_section(selector, name, include_header=False):
+                page.evaluate("window.scrollTo(0,0)")
+                page.wait_for_timeout(100)
+                rect=page.locator(selector).evaluate("(e)=>{const r=e.getBoundingClientRect();return {top:r.top+scrollY,bottom:r.bottom+scrollY}}")
+                image=Image.open(io.BytesIO(page.screenshot(full_page=True,animations="disabled")))
+                top=0 if include_header else max(0,math.floor(rect["top"])-12)
+                image.crop((0,top,image.width,min(image.height,math.ceil(rect["bottom"])+16))).save(OUT/f"{width}-{name}.png")
+            capture_section("#ft-radar-form","search",True)
+            capture_section("#ft-disclosure-radar","result")
             for summary in page.locator("#ft-disclosure-radar>details>summary").all():summary.click()
             nested=page.locator("#ft-disclosure-radar details details>summary")
             if nested.count():nested.first.click()
             checks["expanded"]=no_overflow("expanded")
-            page.locator("#ft-disclosure-radar").screenshot(path=str(OUT/f"{width}-expanded.png"),animations="disabled")
+            capture_section("#ft-disclosure-radar","expanded")
             page.evaluate("()=>{window.layoutToken=FTProcessing.begin('正在分析公開重大訊息…',{cancelable:true});FTProcessing.update('正在取得公開資訊觀測站公告…',window.layoutToken)}")
             page.locator("#ft-processing-dialog").wait_for(state="visible")
             checks["dialog"]=no_overflow("dialog")
@@ -100,6 +108,15 @@ def main():
                 page.wait_for_timeout(250)
                 checks[label]=no_overflow(label)
                 page.screenshot(path=str(OUT/f"{width}-{label}.png"),full_page=True,animations="disabled")
+            page.goto(base+"/financial-risk-forecast.html?ticker=2330")
+            page.locator(".radar-level").first.wait_for()
+            page.locator("#ft-language-toggle").click()
+            page.wait_for_function("document.documentElement.lang==='en'")
+            page.locator(".radar-level").first.wait_for()
+            assert page.locator("h1").inner_text()=="Future Financial Statement Misstatement Risk Analysis"
+            checks["forecast_en"]=no_overflow("forecast_en")
+            page.screenshot(path=str(OUT/f"{width}-forecast-en.png"),full_page=True,animations="disabled")
+            assert not errors,errors
             checks["page_errors"]=errors
             report["widths"][str(width)]=checks
             (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))

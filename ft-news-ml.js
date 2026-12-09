@@ -64,10 +64,10 @@ function render(target,payload){
  method.appendChild(el("summary","模型資訊與判讀方式"));
  method.appendChild(el("p","投資導向與來源風險：TF-IDF、Logistic Regression 與可追溯規則。","ft-sheet-meta"));
  if(result.model?.training_source==="illustrative_bootstrap"){
-  method.appendChild(el("p","目前採用初期範例語料；可在蒐集人工標註新聞後以獨立測試集評估及重訓。","ft-sheet-meta"));
+  method.appendChild(el("p","目前採用初期語料；可在蒐集人工標註新聞後以獨立評估資料集評估及重訓。","ft-sheet-meta"));
  }
  if(screening.status==="screened"){
-  method.appendChild(el("p","Cofacts：字元 2–3 gram TF-IDF、Linear SVM；訓練 "+screening.train_count+" 筆，金融訊息測試 "+screening.test_count+" 筆。決策邊際 "+screening.decision_margin+"；門檻 "+screening.threshold+"（非機率）。","ft-sheet-meta"));
+  method.appendChild(el("p","Cofacts：字元 2–3 gram TF-IDF、Linear SVM；訓練 "+screening.train_count+" 筆，金融訊息評估 "+screening.test_count+" 筆。決策邊際 "+screening.decision_margin+"；門檻 "+screening.threshold+"（非機率）。","ft-sheet-meta"));
   if(screening.truncated)method.appendChild(el("p","本模型使用正規化後前 1,500 字；全文官方查證另行處理。","ft-sheet-meta"));
   const link=el("a","資料來源：Cofacts 真的假的（CC BY-SA 4.0）","ft-inline-link");
   link.href="https://huggingface.co/datasets/Cofacts/line-msg-fact-check-tw";link.target="_blank";link.rel="noopener noreferrer";method.appendChild(link);

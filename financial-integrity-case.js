@@ -66,9 +66,9 @@
       state.data = data;
       if (data.status !== "available") { renderUnavailable(data); return; }
       render();
-      document.getElementById("liveStatus").textContent = "案例資料已載入：" + state.policy;
+      document.getElementById("liveStatus").textContent = "個案資料已載入：" + state.policy;
     }).catch(function (error) {
-      var map = {400: "參數不正確", 404: "此案例不在支援清單", 502: "後端服務暫時無法連線", 503: "研究資料暫時無法讀取"};
+      var map = {400: "參數不正確", 404: "此個案不在支援清單", 502: "後端服務暫時無法連線", 503: "研究資料暫時無法讀取"};
       SECTIONS.forEach(function (id) { setState(document.getElementById(id), (map[error.status] || "查詢失敗") + "：" + error.message, true); });
     });
   }
@@ -217,7 +217,7 @@
         el("td", {text: row.evidence}), el("td", {text: row.limitations.join("；")})));
     });
     target.appendChild(el("div", {className: "table-wrap"}, el("table", null, el("thead", null, el("tr", null,
-      el("th", {text: "指標"}), el("th", {text: "方法"}), el("th", {text: "案例問題"}), el("th", {text: "實作狀態"}),
+      el("th", {text: "指標"}), el("th", {text: "方法"}), el("th", {text: "個案問題"}), el("th", {text: "實作狀態"}),
       el("th", {text: "證據"}), el("th", {text: "限制"}))), body)));
   }
 
