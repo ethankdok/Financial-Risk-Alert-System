@@ -1,0 +1,21 @@
+/* RF7 uses the existing FinTrust visual system. */
+.rf7-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.rf7-head h2{margin:0;color:var(--ft-ink);font-size:1.3rem}
+.rf7-tag{font-size:12px;color:var(--ft-soft);border:1px solid var(--ft-line);padding:4px 10px;border-radius:999px}
+.rf7-note{font-size:13px;color:var(--ft-soft);margin:8px 0;line-height:1.65}
+.rf7-summary{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+.rf7-card{border:1px solid var(--ft-line);border-radius:14px;background:var(--ft-paper);padding:18px;min-width:0}
+.rf7-card h3{margin:0 0 8px;font-size:15px;font-weight:650}
+.rf7-gauge{position:relative;width:min(230px,100%);aspect-ratio:2/1;overflow:hidden;margin:18px auto 0}
+.rf7-gauge:before{content:"";position:absolute;inset:0 0 auto;width:100%;aspect-ratio:1;border-radius:50%;background:conic-gradient(from 270deg,var(--ft-blue) 0deg var(--rf7-angle),var(--ft-line) var(--rf7-angle) 180deg,transparent 180deg 360deg)}
+.rf7-gauge:after{content:"";position:absolute;left:12%;top:24%;width:76%;aspect-ratio:1;background:var(--ft-paper);border-radius:50%}
+.rf7-gauge-value{position:absolute;z-index:1;inset:auto 0 2px;text-align:center;line-height:1.25;font-variant-numeric:tabular-nums}
+.rf7-gauge-value strong,.rf7-big{font-size:42px;letter-spacing:-.045em;font-weight:750;color:var(--ft-ink)}
+.rf7-gauge-value span{font-size:14px;color:var(--ft-soft)}.rf7-scale{display:flex;justify-content:space-between;color:var(--ft-soft);font-size:11px;gap:8px;margin-top:6px}
+.rf7-big{margin-top:14px}.rf7-rank{margin:0;font-weight:600}.rf7-percentile{height:8px;background:linear-gradient(90deg,#d8e7eb,#7296a4,#1f5269);border-radius:10px;position:relative;margin-top:22px}.rf7-percentile span{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:var(--ft-paper);border:2px solid var(--ft-blue);transform:translate(-50%,-50%)}
+.rf7-impacts{margin-bottom:14px}.rf7-chips{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 14px}.rf7-chip{padding:4px 9px;border-radius:7px;background:#fbf1e6;color:#955d25;font-size:12px}
+.rf7-feature{display:grid;grid-template-columns:minmax(145px,1.4fr) minmax(90px,1fr) 62px;gap:12px;align-items:center;border-top:1px solid var(--ft-line);padding:12px 0}
+.rf7-feature-name{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}.rf7-feature-name strong{font-size:14px}.rf7-feature-name small{font-size:11px;color:var(--ft-soft)}
+.rf7-feature>strong{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+.rf7-diverging{position:relative;height:10px;background:#f0f3f5;border-radius:4px}.rf7-diverging:after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:#94a5b0}.rf7-diverging i{height:100%;position:absolute;border-radius:3px}.rf7-pos{background:#b97b3d}.rf7-neg{background:#558da0}.rf7-positive{color:#955d25}.rf7-negative{color:#1f5269}
+.rf7-evidence{margin-bottom:10px}.rf7-evidence summary,.rf7-method summary{cursor:pointer;font-weight:650}.rf7-evidence-item{border-top:1px solid var(--ft-line);padding:12px 0;display:flex;flex-direction:column;gap:5px}.rf7-evidence-item small{color:var(--ft-soft)}.rf7-evidence-item p{margin:0}.rf7-method{font-size:12px;color:var(--ft-soft)}
+@media(max-width:760px){.rf7-summary{grid-template-columns:1fr}.rf7-feature{grid-template-columns:minmax(0,1fr) 64px;gap:6px}.rf7-feature-name{grid-column:1/-1}.rf7-card{padding:14px}}
