@@ -1,0 +1,29 @@
+name: Prospective forecast integration
+on:
+  push:
+    branches: [feature/fintrust-forecast-integration-20261210]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare exact sources for local private export test
+        run: |
+          mkdir -p forecast-test-bundle
+          git archive HEAD -- financial-risk-forecast.html ft-disclosure-radar.js ft-disclosure-radar.css ft-site.js ft-site.css ft-i18n.js ft-company-search.js member-auth.js member.html ft-member-radar.js ft-member-risk.css member-settings.html research_routes.py fintrust_client.py fintrust_backend/app/routers/risk_ranking.py tests/test_forecast_read_api.py | tar -xf - -C forecast-test-bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forecast-test-bundle
+          path: forecast-test-bundle/
+          retention-days: 1
+      - run: pip install Flask fastapi httpx playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: node --check ft-disclosure-radar.js && node --check ft-member-radar.js && node tests/ft_frontend_route_smoke.cjs
+      - run: PYTHONPATH=fintrust_backend:. python -m unittest discover -s tests -p 'test_forecast_read_api.py' -v
+      - run: python tests/disclosure_radar_browser.py && python tests/forecast_browser.py
