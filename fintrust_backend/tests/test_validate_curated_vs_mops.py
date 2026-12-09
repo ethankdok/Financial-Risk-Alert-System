@@ -14,3 +14,9 @@ def test_matches_within_one_day_and_flags_gaps():
     assert [r["verdict"] for r in rows] == ["matched", "same_day_only", "not_in_mops", "no_mops_data"]
     s = v.summarize(rows)
     assert s["per_company"]["8084"]["matched"] == 1 and s["mops_repost_items_missing_from_mops"] == 1
+
+
+def test_weekend_repost_shift_of_three_days_still_matches():
+    mops = {"8084": [(date(2021, 9, 10), "公告本公司110年8月之合併帳齡、收款及銷售情形")]}
+    cur = [dict(ticker="8084", published_date="2021-09-13", title="8月合併帳齡、收款及銷售情形", source_url="https://www.moneydj.com/z")]
+    assert v.compare(cur, mops, {"mops:8084:2021": "parsed_unreconciled"})[0]["verdict"] == "matched"

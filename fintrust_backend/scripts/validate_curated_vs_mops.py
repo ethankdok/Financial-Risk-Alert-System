@@ -5,8 +5,7 @@ never come from MOPS (news, company sites, foreign exchanges) so they are used a
 
     python -m scripts.validate_curated_vs_mops --fresh fintrust_fresh --curated research/curated_event_candidates.jsonl --out data/validation
 
-A curated item counts as matched when a MOPS row exists for the same company within +-1 day (the curated list itself
-notes a page-date vs announcement-date shift) and the titles share enough characters. Day-only matches are reported
+A curated item counts as matched when a MOPS row exists for the same company within +-4 days (curated dates are often the reposting site's date: real runs showed weekend and holiday shifts of 2-3 days) and the titles share enough characters. Day-only matches are reported
 separately because several announcements can share a day.
 """
 from __future__ import annotations
@@ -37,11 +36,11 @@ def load_mops(root: Path):
     return out
 
 
-def compare(curated, mops, status, min_sim=0.3):
+def compare(curated, mops, status, min_sim=0.3, tol=4):
     rows = []
     for c in curated:
         d = date.fromisoformat(c["published_date"])
-        cand = [(sim(c["title"], t), md, t) for md, t in mops.get(c["ticker"], []) if abs((md - d).days) <= 1]
+        cand = [(sim(c["title"], t), md, t) for md, t in mops.get(c["ticker"], []) if abs((md - d).days) <= tol]
         best = max(cand, default=None)
         mops_years = {f"mops:{c['ticker']}:{y}" for y in (d.year,)}
         st = ",".join(sorted({status.get(k, "not_collected") for k in mops_years}))

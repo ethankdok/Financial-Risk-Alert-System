@@ -15,7 +15,7 @@ import argparse, json, re
 from datetime import timedelta
 from pathlib import Path
 from bs4 import BeautifulSoup
-from download_fresh import Client, MOPS, qstart, read_csv, dump, sha, clean
+from download_fresh import Client, MOPS, qstart, read_csv, dump, sha, clean, soup_of
 
 ONCLICK = {k: re.compile(k + r"\.value='([^']*)'") for k in ("seq_no", "spoke_time", "spoke_date", "co_id", "TYPEK")}
 BUSY = ("access denied", "captcha", "查詢過於頻繁", "拒絕存取", "系統忙碌", "請稍後再試", "the page cannot be accessed")
@@ -35,7 +35,7 @@ def detail_params(ident, step="2"):
 
 def parse_detail(raw, ident):
     """-> {'text': body}. Raises PermissionError on busy/blocked pages, ValueError when it is not a detail page."""
-    soup = BeautifulSoup(raw, "html.parser")
+    soup = soup_of(raw)
     page = soup.get_text(" ", strip=True)
     if any(x in page.lower() for x in BUSY):
         raise PermissionError("source restriction / busy response")
@@ -94,7 +94,7 @@ def probe(c, root, code):
             print(f"step={step}: OK ({len(body)} chars) saved {arch}\n---\n{body[:500]}")
             return step
         except (ValueError, PermissionError) as e:
-            print(f"step={step}: {e}; saved {arch}; page text starts: {clean(BeautifulSoup(raw, 'html.parser').get_text(' ', strip=True))[:200]}")
+            print(f"step={step}: {e}; saved {arch}; page text starts: {clean(soup_of(raw).get_text(' ', strip=True))[:200]}")
     print("No candidate worked. Send me the saved .html path above; do not retry in a loop.")
 
 

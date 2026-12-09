@@ -46,4 +46,7 @@ class Test(unittest.TestCase):
   with self.assertRaises(NotPublicIssuer):mops_parse(page,'2358',2021)
   with self.assertRaises(ValueError) as cm:mops_parse('<html>某個新的提示頁面</html>'.encode(),'1342',2018)
   self.assertIn('某個新的提示頁面',str(cm.exception));self.assertNotIsInstance(cm.exception,NotPublicIssuer)
+ def test_no_record_status_and_utf8_decoding(self):
+  with self.assertRaises(NoRecord):mops_parse('<html>公開資訊觀測站 資料庫中查無需求資料</html>'.encode(),'6672',2017)
+  self.assertIn('致伸',soup_of('<html><meta charset="big5">本資料由 4915 致伸 公司提供</html>'.encode('utf-8')).get_text())
 if __name__=='__main__':unittest.main()
