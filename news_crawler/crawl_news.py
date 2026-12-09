@@ -179,7 +179,7 @@ def process(item, fetcher, outdir, min_chars):
         body = clean_public_article_text(body, res.url, title)
         if not published and (urlparse(res.url).hostname or "").endswith("moneydj.com"):
             # MoneyDJ's header sometimes carries a date while meta tags do not.
-            header_date = re.search(r"MoneyDJ新聞\\s+(20\\d{2}-\\d{2}-\\d{2})", body[:180])
+            header_date = re.search(r"MoneyDJ新聞\s+(20\d{2}-\d{2}-\d{2})", body[:180])
             if header_date:
                 published = header_date.group(1)
         result["extracted_title"], result["published_date_from_page"] = title, published
