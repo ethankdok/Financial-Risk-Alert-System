@@ -14,7 +14,7 @@ function gauge(d){
  if(validScore(d)){
   const wrap=el("div");
   wrap.append(window.FTDisclosureRadar.gauge(d.headline,true));
-  const number=el("div",null,"radar-score");number.append(el("strong",window.FTDisclosureRadar.fmt(d.headline.index)),el("span"," / 100"));wrap.append(number);
+  wrap.append(el("div",window.FTDisclosureRadar.levelText(d.headline),"radar-level radar-"+d.headline.level));const detail=el("details");detail.append(el("summary",t("詳細資料","Details")),el("small",t("排名位置：","Ranking position: ")+window.FTDisclosureRadar.fmt(d.headline.index)+" / 100"));wrap.append(detail);
   return wrap;
  }
  return el("div","—","mw-gauge");
@@ -28,9 +28,9 @@ function draw(loading=false){
  if(!rows.length){root.append(el("p",t("尚未追蹤公司，請先搜尋並加入。","No monitored companies. Add a company first."),"mw-empty"));return;}
  for(const r of rows){
   const d=scores.get(r.ticker),card=el("article",null,"mw-card"),head=el("div",null,"mw-head");
-  const displayName=r.ticker==="3191"?(selectedPeriod<="2023Q3"?"和進":"雲嘉南"):(r.company_name||"");const name=el("strong",r.ticker+" "+displayName);const link=el("a",t("詳細分析 ↗","Details ↗"));link.href="financial-risk-forecast.html?ticker="+encodeURIComponent(r.ticker)+"&period="+encodeURIComponent(selectedPeriod)+"&mode="+encodeURIComponent(mode);head.append(name,link);card.append(head);
-  card.append(gauge(d),el("div",t("預警指數","Warning index"),"mw-label"));
-  card.append(el("p",selectedPeriod+" · "+(loading?t("讀取中","Loading"):validScore(d)?t("預警等級：","Warning level: ")+t(...window.FTDisclosureRadar.levels[d.headline.level].slice(0,2)):window.FTDisclosureRadar.rowStatus(d,mode)),"mw-meta"));
+  const displayName=r.ticker==="3191"?(selectedPeriod<="2023Q3"?"和進":"雲嘉南"):(r.company_name||"");const name=el("strong",r.ticker+" "+displayName);const link=el("a",mode==="prospective"&&!validScore(d)?t("查詢預警 ↗","Query warning ↗"):t("詳細分析 ↗","Details ↗"));link.href="financial-risk-forecast.html?ticker="+encodeURIComponent(r.ticker)+"&period="+encodeURIComponent(selectedPeriod)+"&mode="+encodeURIComponent(mode);head.append(name,link);card.append(head);
+  card.append(gauge(d),el("div",t("預警等級","Warning level"),"mw-label"));
+  card.append(el("p",selectedPeriod+" · "+(loading?t("讀取中","Loading"):validScore(d)?t("預警等級：","Warning level: ")+window.FTDisclosureRadar.levelText(d.headline):window.FTDisclosureRadar.rowStatus(d,mode)),"mw-meta"));
   if(d){card.append(el("p",t("觀察截止：","Observed through: ")+d.cutoff.slice(0,10)+(mode==="prospective"&&d.preliminary?t("（初步預警）"," (preliminary)"):""),"mw-meta"));}
   const actions=el("div",null,"mw-actions"),toggle=el("button",Number(r.alert_enabled)?t("關閉提醒","Disable alerts"):t("開啟提醒","Enable alerts"),"mini-btn"),remove=el("button",t("取消追蹤","Unfollow"),"mini-btn danger");
   toggle.type=remove.type="button";
