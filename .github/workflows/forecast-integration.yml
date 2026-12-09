@@ -22,8 +22,10 @@ jobs:
           name: forecast-test-bundle
           path: forecast-test-bundle/
           retention-days: 1
-      - run: pip install Flask fastapi httpx playwright
+      - run: pip install Flask fastapi httpx playwright pytest numpy pandas scipy scikit-learn joblib xgboost requests beautifulsoup4 lxml google-cloud-firestore google-cloud-storage
       - run: python -m playwright install --with-deps chromium
       - run: node --check ft-disclosure-radar.js && node --check ft-member-radar.js && node tests/ft_frontend_route_smoke.cjs
       - run: PYTHONPATH=fintrust_backend:. python -m unittest discover -s tests -p 'test_forecast_read_api.py' -v
+      - run: cd fintrust_backend && python -m pytest tests/test_score_quarter.py ../tests/test_forecast_jobs.py -q
+      - run: python -m pytest tests/test_processing_dialog.py -q
       - run: python tests/disclosure_radar_browser.py && python tests/forecast_browser.py
