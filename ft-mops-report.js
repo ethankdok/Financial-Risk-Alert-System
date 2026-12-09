@@ -44,6 +44,7 @@ let healthRequest=0;
 async function renderLiveHealth(ticker,{live=false,period=null,reportType=$("#ft-report-type")?.value||"annual"}={}){
  const container=$("#ft-live-dashboard");if(!container)return;
  const seq=++healthRequest;
+ window.FTNewsRF7?.load(String(ticker),period||$("#ft-live-period-choice")?.value||null);
  const processing=window.FTProcessing?.begin(t("正在取得財務指標與官方公告…","Retrieving financial indicators and disclosures…"),{cancelable:true});
  const signal=window.FTProcessing?.signal(processing);
  const livePanel=$("#ft-live-query-report"),external=$("#ft-external-evidence"),currentEvidence=$("#ft-external-current"),historicEvidence=$("#ft-external-historical");
@@ -429,6 +430,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
  }
  fillPeriods(requested|| (initial.get("year")?initial.get("year")+"Q4":null));
  function markSelection(){
+  window.FTNewsRF7?.pending(String(company),liveSelect?.value);
   const area=$("#ft-live-query-report");if(!area)return;
   area.hidden=false;area.replaceChildren(el("p",t("已選擇財報類型與期間，點選即時分析開始。","Report and period selected. Run analysis to continue."),"ft-sheet-meta"));
  }
