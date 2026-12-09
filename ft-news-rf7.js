@@ -67,7 +67,7 @@ function sourceDirectory(box,data){
   }catch(_){}
  }
  if(groups.size){
-  note(panel,t("以下為本次特徵快照附有連結的原始資料，不代表完整下載量。","Linked source records for this feature snapshot, not total collection volume."));
+
   for(const [host,g] of groups){const row=el("div",null,"rf7-source-row");row.append(el("strong",g.publisher),el("small",host+" · "+g.links.size+t(" 筆已連結資料"," linked records")));
    for(const [href,title] of g.links){const a=el("a",title+" ↗");a.href=href;a.target="_blank";a.rel="noopener noreferrer";row.append(a);}
    panel.append(row);
@@ -75,7 +75,7 @@ function sourceDirectory(box,data){
  }else note(panel,t("尚未取得本次預測的實際原始資料連結。","No actual source links available for this forecast."));
  if(data?.window_end)note(panel,t("資料觀察期間：","Observation window: ")+data.window_start+" – "+data.window_end);
  if(data?.record_count)note(panel,t("本次使用資料：","Records used: ")+data.record_count+t(" 筆"," records"));
- const refs=el("details",null,"rf7-reference-links");refs.append(el("summary",t("官方資料查詢入口（不代表本次已擷取）","Official reference portals (not evidence of collection)")));
+ const refs=el("details",null,"rf7-reference-links");refs.append(el("summary",t("官方資料查詢入口","Official reference portals")));
  for(const [name,url] of [["公開資訊觀測站 MOPS","https://mops.twse.com.tw/"],["TWSE OpenAPI","https://openapi.twse.com.tw/"],["TPEx OpenAPI","https://www.tpex.org.tw/openapi/"]]){
   const a=el("a",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";refs.append(a);
  }
@@ -85,14 +85,14 @@ function render(data){
  const box=section();if(!box)return;
  const prefix=[data.ticker,data.period].filter(Boolean).join(" · ");
  if(data.status!=="available"||!Number.isFinite(data.score)){
-  const reason=data.reason==="no_verified_feature_snapshot"?t("此公司與期間尚未取得符合訓練定義的七項特徵。","No verified seven-feature snapshot for this company and period."):t("模型或經驗證的特徵資料尚未就緒。","Model or verified feature data is not available.");
+  const reason=data.reason==="no_verified_feature_snapshot"?t("此期間尚無分析資料。","No verified seven-feature snapshot for this company and period."):t("目前無可用分析結果。","Model or verified feature data is not available.");
   note(box,prefix+" · "+reason);box.append(scoreCard(null));sourceDirectory(box,data);return;
  }
  const now=new Date(Date.now()+8*3600000),current=now.getUTCFullYear()*4+Math.floor(now.getUTCMonth()/3);
  const target=Number(data.period.slice(0,4))*4+Number(data.period.slice(-1))-1;
  note(box,[data.company_name,prefix,target>current?t("未來季度預警","Future-quarter forecast"):t("歷史時點回測","Historical as-of assessment")].filter(Boolean).join(" · "));
  note(box,t("新聞與重大訊息觀察期間：","News and disclosure observation window: ")+data.window_start+" – "+data.window_end);
- if(data.analysis_scope==="selected_historical_records")note(box,t("歷史個案試算：採用選錄資料與暫定特徵計算口徑，非完整歷史預警結果。","Historical case calculation using selected records and provisional feature definitions; not a complete historical forecast."));
+ if(data.analysis_scope==="selected_historical_records")note(box,t("歷史資料試算｜選錄資料・暫定特徵口徑","Historical calculation · selected records · provisional features"));
  box.append(scoreCard(Number.isFinite(data.display_score)?data.display_score:displayScore(data.score),data));
  const features=(Array.isArray(data.features)?data.features:[]).map(f=>({...f,contribution:Number.isFinite(f.contribution)?0.99*f.contribution:null}));
  const impacts=el("section",null,"rf7-card rf7-impacts");impacts.id="ft-rf7-drivers";impacts.dataset.ftSection="主要預警訊號";impacts.dataset.ftSectionEn="Key warning signals";
@@ -125,7 +125,7 @@ function render(data){
  table.append(tbody);wrap.append(table);details.append(wrap);box.append(details);
  const evidence=el("section",null,"rf7-card rf7-evidence");evidence.id="ft-rf7-evidence";evidence.dataset.ftSection="新聞與重大訊息證據";evidence.dataset.ftSectionEn="News and disclosure evidence";evidence.append(el("h3",t("新聞與重大訊息證據","News and material disclosure evidence")));
  const items=Array.isArray(data.evidence)?data.evidence:[];
- if(!items.length)note(evidence,t("尚未提供與此特徵快照配對的原文證據。","No source excerpts were supplied with this feature snapshot."));
+ if(!items.length)note(evidence,t("目前無原文證據。","No source excerpts were supplied with this feature snapshot."));
  for(const e of items){
   const a=el("article",null,"rf7-evidence-item");a.append(el("small",[e.published_date,e.publisher,e.source_type==="disclosure"?t("重大訊息","Disclosure"):e.source_type==="news"?t("財經新聞","Financial news"):"",label(e.feature),e.event_type].filter(Boolean).join(" · ")));
   const link=el("a",e.title||t("查看來源","View source"));try{const u=new URL(e.source_url);if(u.protocol==="https:"){link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";}}catch(_){}a.append(link);
@@ -143,7 +143,7 @@ async function load(ticker,period,companyName){
  try{
   const r=await fetch("/api/financial/news-rf7/companies/"+encodeURIComponent(ticker)+"/"+encodeURIComponent(period),{credentials:"same-origin",cache:"no-store"});
   if(!r.ok)throw Error("request failed");const p=await r.json();if(!p.success)throw Error("request failed");
-  if(id!==seq)return;last={...p.data,company_name:p.data.company_name||companyName};render(last);
+  if(id!==seq)return;last={...p.data,company_name:window.FTForecastCompanyName?.(ticker,period,p.data.company_name||companyName)||p.data.company_name||companyName};render(last);
  }catch(_){if(id===seq){last={ticker,period,status:"unavailable"};render(last);}}
 }
 window.FTNewsRF7={load,pending,render};
