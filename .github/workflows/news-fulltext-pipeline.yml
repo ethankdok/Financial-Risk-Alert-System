@@ -35,6 +35,9 @@ jobs:
       - name: Extract quarter-level eight X features
         run: |
           python news_crawler/extract_news_features.py --crawl news_crawler/results_fulltext/crawl_results.csv --articles news_crawler/results_fulltext --out news_crawler/feature_results
+      - name: Audit scraped text and score quality
+        run: |
+          python news_crawler/audit_news_text.py --crawl news_crawler/results_fulltext/crawl_results.csv --articles news_crawler/results_fulltext --out news_crawler/feature_results/news_quality_audit.csv
       - name: Report actual coverage and extraction statuses
         if: always()
         run: |
@@ -63,3 +66,4 @@ jobs:
             news_crawler/results_fulltext/crawl_results.csv
             news_crawler/feature_results/news_event_features.csv
             news_crawler/feature_results/news_quarter_features.csv
+            news_crawler/feature_results/news_quality_audit.csv
