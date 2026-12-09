@@ -1,0 +1,20 @@
+name: MoneyDJ historical date form feasibility
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths: ['.github/workflows/moneydj-date-filter-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests beautifulsoup4
+      - name: Test old-year date-filter form without bypassing source controls
+        run: python news_crawler/probe_moneydj_dates_get.py

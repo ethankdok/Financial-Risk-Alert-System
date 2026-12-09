@@ -1,0 +1,20 @@
+name: MOPS historical official news/disclosure source feasibility
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths: ['.github/workflows/mops-official-history-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe-official:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests beautifulsoup4
+      - name: Check legally accessible historical issuer disclosures
+        run: python news_crawler/probe_mops_official_history.py

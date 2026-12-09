@@ -1,0 +1,85 @@
+name: FinTrust 192-control news continuation (remaining historical URLs)
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths:
+      - '.github/workflows/control192-fulltext-phase2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  control-fulltext-remaining:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install crawler dependencies
+        run: python -m pip install -r news_crawler/requirements.txt
+      - name: Download first-wave coverage and original crawl queue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p news_crawler/phase1_replay
+          gh run download 48361719383 --repo "$GITHUB_REPOSITORY" -n fintrust-192-controls-phase1-audit -D news_crawler/phase1_replay
+      - name: Select all historical candidate URLs not yet crawled
+        run: |
+          python - <<'PY'
+          import csv,pathlib,collections
+          base=pathlib.Path('news_crawler')
+          def read(p):
+            with p.open(encoding='utf-8-sig',newline='') as f:return list(csv.DictReader(f))
+          full=read(base/'phase1_replay/control192_queue/control_crawl_manifest.csv')
+          first=read(base/'phase1_replay/control192_phase1_text/crawl_results.csv')
+          used={(x['company_code'],x['url']) for x in first}
+          remaining=[x for x in full if (x['公司代碼'],x['原始新聞網址（可爬蟲）']) not in used]
+          by_company=collections.defaultdict(list)
+          for r in remaining:by_company[r['公司代碼']].append(r)
+          result=[]
+          for pass_index in range(6):
+            for code in sorted(by_company):
+              if len(by_company[code])>pass_index:result.append(by_company[code][pass_index])
+          out=base/'phase2_replay/control_remaining_manifest.csv'
+          out.parent.mkdir(parents=True,exist_ok=True)
+          with out.open('w',encoding='utf-8-sig',newline='') as f:
+            w=csv.DictWriter(f,fieldnames=['公司','公司代碼','發布日期','事件季度','標題','文件摘要','原始新聞網址（可爬蟲）'])
+            w.writeheader();w.writerows(result)
+          print('Initial published-URL candidates:',len(full))
+          print('Already crawled:',len(first))
+          print('Remaining batch:',len(result),'distinct companies:',len(by_company))
+          assert len(result)>0 and len(result)+len(first)==len(full)
+          PY
+      - name: Crawl remaining date-screened historical publisher URLs
+        run: |
+          python news_crawler/crawl_news.py --input news_crawler/phase2_replay/control_remaining_manifest.csv --out news_crawler/phase2_replay/text --delay 3.0 --timeout 12
+      - name: Extract eight real-text features
+        run: |
+          python news_crawler/extract_news_features.py --crawl news_crawler/phase2_replay/text/crawl_results.csv --articles news_crawler/phase2_replay/text --out news_crawler/phase2_replay/features
+      - name: Audit text and sentiment problems
+        run: |
+          python news_crawler/audit_news_text.py --crawl news_crawler/phase2_replay/text/crawl_results.csv --articles news_crawler/phase2_replay/text --out news_crawler/phase2_replay/features/news_quality_audit.csv
+      - name: Report true coverage
+        if: always()
+        run: |
+          python - <<'PY'
+          import collections,csv,pathlib
+          p=pathlib.Path('news_crawler/phase2_replay/text/crawl_results.csv')
+          if p.exists():
+            with p.open(encoding='utf-8-sig') as f:r=list(csv.DictReader(f))
+            print('Attempted:',len(r),'status:',dict(collections.Counter(v['status'] for v in r)))
+            print('Successfully extracted company count:',len({v['company_code'] for v in r if v['status']=='TEXT_EXTRACTED_UNVERIFIED'}))
+          PY
+      - name: Save CSV and quality provenance, never public article fulltext
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrust-192-controls-phase2-audit
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            news_crawler/phase2_replay/control_remaining_manifest.csv
+            news_crawler/phase2_replay/text/crawl_results.csv
+            news_crawler/phase2_replay/features/*.csv

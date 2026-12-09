@@ -1,0 +1,107 @@
+name: FinTrust 192 controls — process historical discovered articles
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths:
+      - '.github/workflows/control192-fulltext-phase1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  process-control-articles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install crawler and extraction dependencies
+        run: python -m pip install -r news_crawler/requirements.txt
+      - name: Download 192-company discovery evidence once its run finishes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          status=""
+          for attempt in $(seq 1 180); do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48359367372" --jq '.status')
+            if [ "$status" = "completed" ]; then break; fi
+            sleep 15
+          done
+          if [ "$status" != "completed" ]; then
+            echo "Discovery workflow not completed; no model data will be fabricated."
+            exit 1
+          fi
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/48359367372" --jq '.conclusion')
+          if [ "$conclusion" != "success" ]; then echo "Discovery conclusion: $conclusion"; exit 1; fi
+          mkdir -p news_crawler/control192_discovery
+          gh run download 48359367372 --repo "$GITHUB_REPOSITORY" -n fintrust-control192-historical-news-urls -D news_crawler/control192_discovery
+      - name: Prepare complete 192-company coverage matrix and pre-cutoff URLs
+        run: |
+          python news_crawler/prepare_192_crawl_queue.py --cohort news_crawler/control_manifest_192.csv --candidates news_crawler/control192_discovery/moneydj_candidates.csv --audit news_crawler/control192_discovery/moneydj_search_audit.csv --max-each 4 --out news_crawler/control192_queue
+      - name: Create evenly spread first-wave article queue (max 2 per company)
+        run: |
+          python - <<'PY'
+          import csv,pathlib,collections
+          p=pathlib.Path('news_crawler/control192_queue/control_crawl_manifest.csv')
+          with p.open(encoding='utf-8-sig',newline='') as f:
+              allrows=list(csv.DictReader(f))
+          counts=collections.Counter(); selected=[]
+          # Round-robin across companies, to avoid over-representing a few firms.
+          groups=collections.defaultdict(list)
+          for row in allrows:groups[row['公司代碼']].append(row)
+          for pass_id in range(2):
+              for code in sorted(groups):
+                  if len(selected)>=120:break
+                  if len(groups[code])>pass_id:
+                      selected.append(groups[code][pass_id]);counts[code]+=1
+          out=pathlib.Path('news_crawler/control192_queue/control_phase1_manifest.csv')
+          with out.open('w',encoding='utf-8-sig',newline='') as f:
+              writer=csv.DictWriter(f,fieldnames=['公司','公司代碼','發布日期','事件季度','標題','文件摘要','原始新聞網址（可爬蟲）'])
+              writer.writeheader();writer.writerows(selected)
+          print('Full indexed queue:',len(allrows))
+          print('Phase-1 article URLs:',len(selected),'companies:',len(counts))
+          PY
+      - name: Crawl original article pages (respect robots and throttle)
+        run: |
+          python news_crawler/crawl_news.py --input news_crawler/control192_queue/control_phase1_manifest.csv --out news_crawler/control192_phase1_text --delay 3.5 --timeout 12
+      - name: Extract eight provisional article and quarter X values
+        run: |
+          python news_crawler/extract_news_features.py --crawl news_crawler/control192_phase1_text/crawl_results.csv --articles news_crawler/control192_phase1_text --out news_crawler/control192_phase1_features
+      - name: Produce per-article quality flags
+        run: |
+          python news_crawler/audit_news_text.py --crawl news_crawler/control192_phase1_text/crawl_results.csv --articles news_crawler/control192_phase1_text --out news_crawler/control192_phase1_features/news_quality_audit.csv
+      - name: Summarize actual negative-class source coverage
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import csv,collections
+          root=Path('news_crawler')
+          for file in ['control192_discovery/moneydj_candidates.csv',
+                       'control192_queue/control_coverage_192.csv',
+                       'control192_phase1_text/crawl_results.csv',
+                       'control192_phase1_features/news_quarter_features.csv']:
+              p=root/file
+              if not p.exists():print(file,'not created');continue
+              with p.open(encoding='utf-8-sig') as f: rows=list(csv.DictReader(f))
+              print(file, 'rows=',len(rows))
+              if file.endswith('crawl_results.csv'):
+                  print('download status:',dict(collections.Counter(r['status'] for r in rows)))
+              if file.endswith('news_quarter_features.csv'):
+                  print('eligible companies:',len({r['company_code'] for r in rows if int(r['eligible_count'])>0}))
+          PY
+      - name: Archive only metadata and proxy X values, never full article texts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrust-192-controls-phase1-audit
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            news_crawler/control192_discovery/*.csv
+            news_crawler/control192_queue/*.csv
+            news_crawler/control192_queue/*.json
+            news_crawler/control192_phase1_text/crawl_results.csv
+            news_crawler/control192_phase1_features/*.csv

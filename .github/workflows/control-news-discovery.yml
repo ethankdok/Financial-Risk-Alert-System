@@ -1,0 +1,46 @@
+name: Historic news discovery pilot (192 control companies)
+on:
+  push:
+    branches:
+      - feature/news-fulltext-crawler-120
+    paths:
+      - '.github/workflows/control-news-discovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install minimum dependencies
+        run: python -m pip install requests
+      - name: Verify control manifest
+        run: |
+          python - <<'PY'
+          import csv
+          with open('news_crawler/control_manifest_192.csv',encoding='utf-8-sig',newline='') as f:
+              rows=list(csv.DictReader(f))
+          assert len(rows)==192 and len({r['ticker'] for r in rows})==192
+          assert all(r['label_status']=='provisional_zero' for r in rows)
+          print("192 distinct controls confirmed")
+          PY
+      - name: Discover historical news (8 companies pilot)
+        run: |
+          python news_crawler/discover_control_news.py --manifest news_crawler/control_manifest_192.csv --out news_crawler/control_discovery_pilot --limit-companies 8 --delay 4.0
+      - name: Probe FinMind historical stock news API
+        run: python news_crawler/probe_finmind.py
+      - name: Upload pilot audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-news-discovery-pilot
+          path: |
+            news_crawler/control_discovery_pilot/
+            news_crawler/finmind_probe.json
+          if-no-files-found: warn
+          retention-days: 7
