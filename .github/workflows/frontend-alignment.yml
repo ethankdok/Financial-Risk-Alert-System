@@ -1,0 +1,40 @@
+name: Frontend responsive alignment
+on:
+  push:
+    branches: [feature/fintrust-forecast-integration-20261210]
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect tracked frontend source and exact grep output
+        run: |
+          mkdir -p alignment-output
+          git grep -n '財報預警雷達' -- '*.html' '*.js' '*.css' 'tests/*' > alignment-output/old-name-grep.txt || true
+          git grep -nE '示範|範例|案例|測試|疑似造假|造假機率' -- '*.html' '*.js' > alignment-output/legacy-wording-grep.txt || true
+          git ls-files -z -- '*.html' '*.js' '*.css' 'static/*.svg' 'static/*.png' 'static/*.webp' 'tests/frontend_alignment_browser.py' 'tests/test_processing_dialog.py' 'tests/ft_frontend_route_smoke.cjs' 'tests/forecast_browser.py' 'tests/disclosure_radar_browser.py' | tar --null -T - -czf alignment-output/frontend-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alignment-sources
+          path: alignment-output/
+          retention-days: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: node --check ft-disclosure-radar.js && node --check ft-member-radar.js && node tests/ft_frontend_route_smoke.cjs
+      - run: python -m pytest tests/test_processing_dialog.py -q
+      - run: python tests/frontend_alignment_browser.py
+      - run: python tests/disclosure_radar_browser.py && python tests/forecast_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alignment-screenshots
+          path: |
+            alignment-output/*.png
+            alignment-output/report.json
+          retention-days: 2
