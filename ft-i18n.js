@@ -7,7 +7,7 @@ const translations=Object.freeze({
   "nav.audit":["財務異常稽核","Financial audit"],"nav.member":["會員中心","My account"],"nav.signin":["登入","Sign in"],
   "nav.myaccount":["我的帳戶","My account"],"nav.language":["中文 / EN","EN / 中文"],
   "home.title":["你想查核什麼？","What would you like to verify?"],
-  "home.placeholder":["輸入公司代碼、名稱或需要查核的內容…","Enter a company ticker, name or information to verify…"],
+  "home.placeholder":["輸入公司代號、名稱或財報風險預警需求…","Enter a ticker, company name or financial risk forecast request…"],
   "home.run":["開始查核","Verify now"],"home.attach":["上傳檔案","Attach file"],
   "home.integrated":["整合查核","Integrated verification"],"home.audit":["財務異常稽核","Financial audit"],
   "home.account":["會員中心","My account"],
