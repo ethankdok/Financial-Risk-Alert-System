@@ -345,13 +345,18 @@ def evaluate(rows, ev_by_sample, seed=42, include_body=False, n_boot=1000, n_per
     act_cols = [c for c in use[0] if re.fullmatch(r"w\d+_n", c)]
     if act_cols:
         sets["activity_only"] = (mat(act_cols), False)
-    bd_all = [c for c in use[0] if c.startswith("bd_")]  # bd_n_bodies is bookkeeping for the subset filter, kept as a column
-    bd_all = [c for c in bd_all if c != "bd_n_bodies"]
+    # Coverage columns say HOW MUCH body text was fetched, not what it says. They are kept out of every content set and
+    # evaluated alone (body_coverage_only): if that alone ranks the cases, the content sets are just measuring coverage.
+    cov_cols = [c for c in use[0] if c == "bd_n_bodies" or c.endswith("_body_share")]
+    bd_all = [c for c in use[0] if c.startswith("bd_") and c not in cov_cols]
     bd_tax = [c for c in bd_all if re.search(r"_cat_|_nonroutine|burst", c) and re.search(r"w(90|365)_|burst", c)]
-    bd_txt = [c for c in bd_all if c not in bd_tax]
+    bd_text = [c for c in bd_all if re.search(r"_tone_|drift_", c)]            # wording only, independent of how many bodies
+    bd_amt = [c for c in bd_all if re.search(r"_amount|_pct_|_related_|_counterparties", c)]  # grows with the number of bodies
     if include_body and bd_all and np.isfinite(mat(bd_all)).any():
+        sets["body_coverage_only"] = (mat(cov_cols), False)
         sets["body_event_types"] = (mat(bd_tax), False)
-        sets["body_tone_amount_drift"] = (mat(bd_txt), False)
+        sets["body_tone_drift"] = (mat(bd_text), False)
+        sets["body_amounts_related"] = (mat(bd_amt), False)
         sets["body_all"] = (mat(bd_all), False)
         sets["text_event+body_all"] = (np.c_[mat(txt_cols), mat(bd_all)], False)
     if gd_cols and np.isfinite(mat(gd_cols)).any():
@@ -425,7 +430,7 @@ def write_csv(path, rows):
         w.writerows(rows)
 
 
-def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None, body_cap=15, body_tickers=None, n_boot=1000, n_perm=1000):
+def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None, body_cap=15, body_tickers=None, n_boot=1000, n_perm=1000, min_bodies=1):
     bad = set(sources) & SNAPSHOT_ONLY_SOURCES
     if bad or not set(sources) <= HISTORICAL_SOURCES | SNAPSHOT_ONLY_SOURCES:
         raise ValueError(f"sources {sorted(bad) or sorted(set(sources) - HISTORICAL_SOURCES)} cannot be used as training features: "
@@ -442,7 +447,7 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
         body_src = "tickers with at least one usable body"
     else:
         body_src = "details_subset.json written by fetch_details.py"
-    sub_rows = [r for r in rows if r["ticker"] in body_tickers]
+    sub_rows = [r for r in rows if r["ticker"] in body_tickers and r.get("bd_n_bodies", 0) >= min_bodies]
     docs, owners = [], []
     for k, ev in evs.items():
         for e in ev:
@@ -462,7 +467,7 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                   clustering=cl, supervised=evaluate(rows, evs, n_boot=n_boot, n_perm=n_perm, label="all companies, headline features"),
                   supervised_body_subset=evaluate(sub_rows, evs, include_body=True, n_boot=n_boot, n_perm=n_perm, label="body subset"),
                   body_subset=dict(rule=f"companies whose bodies were fetched ({body_src}); body features use at most {body_cap} bodies "
-                                       "per sample, 365 days, risk-named titles, >=60 chars, same-day duplicates once",
+                                       f"per sample, 365 days, risk-named titles, >=60 chars, same-day duplicates once; samples with fewer than {min_bodies} usable bodies are left out",
                                    samples=len(sub_rows), positives=sum(r["y"] for r in sub_rows),
                                    tickers=sorted({r["ticker"] for r in sub_rows})), training_ready=False,
                   caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
@@ -499,6 +504,7 @@ def main():
     a.add_argument("--months", type=int, default=24)
     a.add_argument("--n-boot", type=int, default=1000, help="bootstrap draws over industry folds (200 for a quick look)")
     a.add_argument("--n-perm", type=int, default=1000, help="permutation draws for the p-value (200 for a quick look)")
+    a.add_argument("--min-bodies", type=int, default=1, help="body subset keeps only samples with at least N usable bodies")
     a.add_argument("--body-cap", type=int, default=15, help="at most N bodies per sample (365 days, risk-named titles); same for every company")
     a.add_argument("--gdelt", action="store_true", help="add GDELT tone features from <fresh>/gdelt_news_candidates.jsonl (needs --fresh)")
     a.add_argument("--sources", help="comma list of event sources used as features (default: mops; curated for --curated)")
@@ -510,7 +516,7 @@ def main():
         raise SystemExit("--gdelt given but no usable <fresh>/gdelt_news_candidates.jsonl rows; run download_news.py --execute first")
     sub = Path(x.fresh) / "details_subset.json" if x.fresh else None
     body_tickers = set(json.loads(sub.read_text(encoding="utf-8"))) if sub and sub.exists() else None
-    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd, x.body_cap, body_tickers, x.n_boot, x.n_perm),
+    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd, x.body_cap, body_tickers, x.n_boot, x.n_perm, x.min_bodies),
                      ensure_ascii=False, indent=2, default=float))
 
 
