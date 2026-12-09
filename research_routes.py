@@ -133,6 +133,34 @@ def create_research_blueprint(client: FinTrustClient | None = None):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    def forecast_job_proxy(method, path, params=None):
+        try:
+            data = get_client().request(method, "/api/v1/research/risk/forecast/" + path, params=params)
+            response = respond({"success": True, "data": data})
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        except FinTrustClientError as exc:
+            return failure(exc)
+
+    @blueprint.post("/api/research/risk/forecast/<ticker>/jobs")
+    def start_forecast_job(ticker):
+        target = request.args.get("target_quarter", "")
+        if not _TICKER.fullmatch(ticker) or not _QUARTER.fullmatch(target):
+            return invalid("Invalid ticker or target_quarter.")
+        return forecast_job_proxy("POST", ticker + "/jobs", {"target_quarter": target})
+
+    @blueprint.get("/api/research/risk/forecast/jobs/<job_id>")
+    def read_forecast_job(job_id):
+        if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+            return invalid("Invalid job id.")
+        return forecast_job_proxy("GET", "jobs/" + job_id)
+
+    @blueprint.post("/api/research/risk/forecast/jobs/<job_id>/cancel")
+    def stop_forecast_job(job_id):
+        if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+            return invalid("Invalid job id.")
+        return forecast_job_proxy("POST", "jobs/" + job_id + "/cancel")
+
     @blueprint.get("/api/research/runs/<run_id>")
     def research_run(run_id: str):
         if not _RUN_ID.fullmatch(run_id):
