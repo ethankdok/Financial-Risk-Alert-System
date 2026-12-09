@@ -8,48 +8,21 @@
   <link rel="stylesheet" href="ui-humanize.css">
   <script src="member-auth.js"></script><script src="ft-company-search.js"></script>
   <link rel="stylesheet" href="ft-site.css">
-  <script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
+  <link rel="stylesheet" href="ft-member-risk.css"><link rel="stylesheet" href="ft-disclosure-radar.css"><script defer src="ft-disclosure-radar.js"></script><script defer src="ft-member-radar.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
 </head>
 <body class="ft-app ft-member-page ft-auth-checking" data-ft-page="member">
   <header id="ft-header"></header>
-  <section class="page-hero"><div class="container"><h1 data-i18n="member.title">會員中心</h1><button type="button" class="ft-btn ft-btn-muted" data-member-logout data-ft-en="Sign out">登出</button></div></section>
+  <section class="page-hero"><div class="container"><h1 data-ft-en="My dashboard">我的儀表板</h1><div class="mw-account-actions"><a class="ft-btn ft-btn-muted" href="member-settings.html" data-ft-en="Account settings">⚙ 帳戶設定</a><button type="button" class="ft-btn ft-btn-muted" data-member-logout data-ft-en="Sign out">登出</button></div></div></section>
   <div class="container layout">
     
     <main class="member-grid">
-      <section class="content-card">
-        <h2 data-i18n="member.profile">個人資料</h2>
-        <form class="form-grid" id="profileForm">
-          <div class="form-group"><label data-i18n="member.name">會員名稱</label><input class="form-control" name="display_name"></div>
-          <div class="form-group"><label data-i18n="login.email">電子郵件</label><input class="form-control" name="email" type="email"></div>
-          <div class="full form-status" id="profileStatus"></div>
-          <div class="full"><button class="btn btn-secondary" type="submit" data-i18n="member.save">儲存修改</button></div>
-        </form>
-        <div id="ft-account-link" hidden><h3 data-ft-en="Sign-in methods">登入方式</h3><button class="btn btn-secondary" type="button" id="ft-link-google" data-ft-en="Link Google account" hidden>綁定 Google 帳號</button><form id="ft-link-password" hidden><label data-ft-en="Set a password (at least 8 characters)">設定登入密碼（至少 8 碼）</label><input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required><button class="btn btn-secondary" type="submit" data-ft-en="Add email/password login">新增 Email／密碼登入</button></form><p id="memberAuthStatus" role="status" hidden></p><div id="memberLoginError" class="auth-error" role="alert" hidden></div></div>
-      </section>
-
-      <section class="content-card">
-        <div class="section-row"><div><h3 data-i18n="member.watchlist">追蹤公司</h3></div></div>
-        <form class="watchlist-form" id="watchlistForm">
-          <select class="form-control" name="ticker" id="watchlistTicker">
-            <option value="">載入公司清單中…</option>
-          </select>
-          <button class="btn btn-primary" type="submit" data-i18n="member.follow">追蹤</button>
-        </form>
-        <div class="watchlist-grid" id="watchlistItems"></div>
-      </section>
-
-      <section class="content-card">
-        <h3 data-i18n="member.notifications">提醒偏好</h3>
-        <form class="preference-grid" id="preferenceForm">
-          <label><input type="checkbox" name="email_enabled"> <span data-i18n="member.email">電子郵件通知</span></label>
-          <label><input type="checkbox" name="important_alerts"> <span data-i18n="member.important">重要／高風險提醒</span></label>
-          <label><input type="checkbox" name="material_event_alerts"> <span data-i18n="member.events">新重大訊息</span></label>
-          <label><input type="checkbox" name="conference_alerts"> <span data-i18n="member.conference">新法說會／官方證據</span></label>
-          <label><input type="checkbox" name="narrative_shift_alerts"> <span data-i18n="member.narrative">敘事變化提醒</span></label>
-          <label><span data-i18n="member.digest">摘要頻率</span><select class="form-control" name="digest_frequency"><option value="daily" data-i18n="member.daily">每日</option><option value="weekly" data-i18n="member.weekly">每週</option><option value="off" data-i18n="member.off">關閉摘要</option></select></label>
-          <div class="full form-status" id="preferenceStatus"></div>
-          <button class="btn btn-secondary" type="submit" data-i18n="member.savePrefs">儲存偏好</button>
-        </form>
+      <section class="content-card mw-panel">
+        <h2 data-ft-en="My risk watchlist">我的風險追蹤儀表板</h2>
+        <p class="mw-meta" data-ft-en="Monitor the future financial risk of followed companies.">集中查看追蹤企業的未來財報風險。</p>
+        <div class="mw-kpis"><div><span data-ft-en="Following">追蹤公司</span><strong id="mw-total">—</strong></div><div><span data-ft-en="Scored">已有預警指數</span><strong id="mw-available">—</strong></div><div><span data-ft-en="Unavailable">尚無指數</span><strong id="mw-missing">—</strong></div></div>
+        <form class="watchlist-form" id="watchlistForm"><select class="form-control" name="ticker" id="watchlistTicker"><option value="">載入公司清單中…</option></select><button class="btn btn-primary" type="submit" data-i18n="member.follow">追蹤</button></form>
+        <div class="mw-toolbar"><label><span data-ft-en="Target quarter">目標季度</span><select id="mw-period" class="form-control"></select></label><label><span data-ft-en="Sort by">排序</span><select id="mw-sort" class="form-control"><option value="risk" data-ft-en="Warning index">預警指數</option><option value="ticker" data-ft-en="Ticker">公司代號</option></select></label><button id="mw-refresh" class="ft-btn" type="button" data-ft-en="Refresh scores">更新指數</button></div>
+        <p id="mw-status" class="mw-meta" role="status"></p><div class="mw-grid" id="watchlistItems"></div>
       </section>
 
       <section class="content-card">
@@ -87,33 +60,15 @@
     const member=await MemberAuth.requireMember(); if(!member)return;
     document.body.classList.remove('ft-auth-checking');
     MemberAuth.mountNav(member);
-    const profile=document.getElementById('profileForm');
-    profile.display_name.value=member.display_name||'';
-    profile.email.value=member.email||'';
-    profile.email.readOnly=member.auth_provider==='firebase';
-    await Promise.all([loadCompanyOptions(),loadWatchlist(),loadPreferences(),loadNotifications(),loadAnalysisHistory()]);
+    await Promise.all([loadCompanyOptions(),loadWatchlist(),loadNotifications(),loadAnalysisHistory()]);
   }
-  async function loadWatchlist(){
-    const data=await MemberAuth.api('/api/member/watchlist');
-    const target=document.getElementById('watchlistItems');
-    target.innerHTML=(data.items||[]).map(item=>`<article class="watchlist-item"><div><strong>${MemberAuth.escapeHtml(item.ticker)} ${MemberAuth.escapeHtml(item.company_name||companyNames[item.ticker]||'')}</strong><span>${Number(item.alert_enabled)?'提醒開啟':'提醒關閉'}</span></div><div><button class="mini-btn" data-toggle="${MemberAuth.escapeHtml(item.ticker)}">${Number(item.alert_enabled)?'關閉提醒':'開啟提醒'}</button><button class="mini-btn danger" data-remove="${MemberAuth.escapeHtml(item.ticker)}">取消追蹤</button></div></article>`).join('')||'<p class="muted-text">尚未追蹤公司。</p>';
-    target.querySelectorAll('[data-toggle]').forEach(btn=>btn.addEventListener('click',async()=>{const ticker=btn.dataset.toggle;await MemberAuth.api(`/api/member/watchlist/${ticker}`,{method:'PATCH',body:JSON.stringify({alert_enabled:btn.textContent.includes('開啟')})});loadWatchlist();}));
-    target.querySelectorAll('[data-remove]').forEach(btn=>btn.addEventListener('click',async()=>{await MemberAuth.api(`/api/member/watchlist/${btn.dataset.remove}`,{method:'DELETE'});loadWatchlist();}));
-  }
-  async function loadPreferences(){
-    const {preferences:p}=await MemberAuth.api('/api/member/notification-preferences');
-    const form=document.getElementById('preferenceForm');
-    ['email_enabled','important_alerts','material_event_alerts','conference_alerts','narrative_shift_alerts'].forEach(name=>{form[name].checked=Number(p[name])===1;});
-    form.digest_frequency.value=p.digest_frequency||'daily';
-  }
+  async function loadWatchlist(){return window.FTWatchlistRisk.refresh();}
   async function loadNotifications(){
     const data=await MemberAuth.api('/api/member/notifications');
     const rows=document.getElementById('notificationRows');
     rows.innerHTML=(data.items||[]).map(item=>`<tr><td>${MemberAuth.escapeHtml(item.created_at)}</td><td>${MemberAuth.escapeHtml(item.ticker)}</td><td>${MemberAuth.escapeHtml(item.notification_type)}</td><td><span class="status-tag ${item.status==='sent'?'tag-green':item.status==='suppressed_duplicate'?'tag-blue':'tag-orange'}">${MemberAuth.escapeHtml(item.status)}</span></td><td>${MemberAuth.escapeHtml(item.subject)}</td></tr>`).join('')||'<tr><td colspan="5">尚無通知紀錄</td></tr>';
   }
-  document.getElementById('profileForm').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const data=await MemberAuth.api('/api/member/profile',{method:'PUT',body:JSON.stringify({display_name:form.display_name.value,email:form.email.value})});document.getElementById('profileStatus').textContent='已儲存';MemberAuth.mountNav(data.member);});
   document.getElementById('watchlistForm').addEventListener('submit',async event=>{event.preventDefault();const ticker=event.currentTarget.ticker.value;if(!ticker)return;await MemberAuth.api('/api/member/watchlist',{method:'POST',body:JSON.stringify({ticker,company_name:companyNames[ticker],alert_enabled:true})});loadWatchlist();});
-  document.getElementById('preferenceForm').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;await MemberAuth.api('/api/member/notification-preferences',{method:'PUT',body:JSON.stringify({email_enabled:form.email_enabled.checked,digest_frequency:form.digest_frequency.value,important_alerts:form.important_alerts.checked,material_event_alerts:form.material_event_alerts.checked,conference_alerts:form.conference_alerts.checked,narrative_shift_alerts:form.narrative_shift_alerts.checked})});document.getElementById('preferenceStatus').textContent='提醒偏好已儲存';});
   async function loadAnalysisHistory(){
     const target=document.getElementById('memberAnalysisHistory');
     try{const data=await MemberAuth.api('/api/member/analysis-history');
@@ -135,7 +90,7 @@
       }
     }catch(e){target.textContent='分析歷史狀態暫時無法讀取。';}
   }
-  loadMemberPage();
+  document.addEventListener('DOMContentLoaded',()=>{window.FTWatchlistRisk.init();loadMemberPage().catch(()=>{document.getElementById('mw-status').textContent='會員資料暫時無法讀取';});});
   </script>
 </body>
 </html>

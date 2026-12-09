@@ -182,7 +182,7 @@ function clearRecent(){
  try{localStorage.removeItem(RECENT_KEY);}catch{}
  window.dispatchEvent(new CustomEvent("ft:recent-changed"));
 }
-function attachAutocomplete({input,list,industry,choose,limit=9}){
+function attachAutocomplete({input,list,industry,choose,limit=9,lookup=search,displayName=entry=>entry.name}){
  if(!input||!list)return()=>{};
  const root=list;root.hidden=true;root.role="listbox";
  root.setAttribute("aria-label",t("audit.listRole"));
@@ -192,14 +192,14 @@ function attachAutocomplete({input,list,industry,choose,limit=9}){
  const close=()=>{root.hidden=true;input.setAttribute("aria-expanded","false");focused=-1;};
  const show=()=>{
   if(composing)return;
-  options=search(input.value,industry?.value||"all",limit);
+  options=lookup(input.value,industry?.value||"all",limit);
   root.replaceChildren();focused=-1;
   if(!input.value.trim()){close();return;}
   if(!options.length){const hint=document.createElement("div");hint.className="ft-search-empty";hint.textContent=t("audit.noMatch");root.appendChild(hint);}
   else options.forEach((entry,i)=>{
    const button=document.createElement("button");button.type="button";button.role="option";
    button.className="ft-search-option";button.id=root.id+"-"+i;
-   const name=document.createElement("span");name.className="ft-search-name";name.textContent=entry.ticker+"　"+entry.name;
+   const name=document.createElement("span");name.className="ft-search-name";name.textContent=entry.ticker+"　"+displayName(entry);
    const subtitle=document.createElement("small");subtitle.textContent=entry.hasSnapshot?t("audit.available"):entry.industry||t("audit.directoryOnly");
    button.append(name,subtitle);
    button.addEventListener("mousedown",e=>e.preventDefault());
@@ -210,7 +210,7 @@ function attachAutocomplete({input,list,industry,choose,limit=9}){
  const highlight=()=>{[...root.querySelectorAll('[role="option"]')].forEach((n,i)=>{n.classList.toggle("active",i===focused);n.setAttribute("aria-selected",String(i===focused));});
   if(focused>=0)input.setAttribute("aria-activedescendant",root.id+"-"+focused);else input.removeAttribute("aria-activedescendant");};
  const pick=i=>{const value=options[i];if(!value)return;
-   input.value=value.ticker+" "+value.name;close();input.dispatchEvent(new Event("ft:company-selected"));choose?.(value);
+   input.value=value.ticker+" "+displayName(value);close();input.dispatchEvent(new Event("ft:company-selected"));choose?.(value);
  };
  input.addEventListener("compositionstart",()=>{composing=true;});
  input.addEventListener("compositionend",()=>{composing=false;show();});
