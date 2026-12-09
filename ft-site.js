@@ -481,7 +481,7 @@
       clear(result);result.hidden=false;button.disabled=true;
       status(L("正在取得財務資料與公告…","Retrieving financial statements and disclosures…"));
       var controller=new AbortController(),signal=controller.signal;
-      var processing=window.FTProcessing?.begin(L("正在取得公司財務與官方公告…","Loading company financials and disclosures…"),{controller});
+      var processing=window.FTProcessing?.begin(L("正在載入公司財務與公告資料…","Loading company financials and disclosures…"),{controller});
       try{
         var real=null,old=null;
         var tasks=[
