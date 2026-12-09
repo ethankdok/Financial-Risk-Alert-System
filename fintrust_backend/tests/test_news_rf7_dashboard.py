@@ -48,3 +48,26 @@ def test_missing_configuration(monkeypatch):
     monkeypatch.delenv("FINTRUST_RF7_MODEL_PATH",raising=False)
     monkeypatch.delenv("FINTRUST_RF7_SNAPSHOT_PATH",raising=False)
     assert s.dashboard("1234","2022Q4")["status"]=="unavailable"
+
+
+def test_watchlist_uses_same_score(monkeypatch):
+    m=model()
+    first=row("1234")
+    monkeypatch.setenv("FINTRUST_RF7_MODEL_PATH","fixture-model")
+    monkeypatch.setenv("FINTRUST_RF7_SNAPSHOT_PATH","fixture-snapshot")
+    monkeypatch.setattr(s,"load_model",lambda path:m)
+    monkeypatch.setattr(s,"load_snapshot",lambda path,bucket:({("1234","2022Q4"):first},0))
+    batch=s.watchlist_scores(["1234","5678","1234"],"2022Q4")["items"]
+    single=s.dashboard("1234","2022Q4")
+    assert len(batch)==2
+    assert batch[0]["display_score"]==single["display_score"]
+    assert batch[0]["display_score"]==1+0.99*single["score"]
+    assert batch[1]["status"]=="unavailable" and "display_score" not in batch[1]
+
+def test_evidence_source_and_cutoff():
+    r=row()
+    base={"feature":"risk_event_count","published_date":"2022-09-01","source_url":"https://example.com/a","publisher":"Fixture","source_type":"news"}
+    r["evidence"]=[base,dict(base,published_date="2022-10-01"),dict(base,source_url="javascript:alert(1)")]
+    records=s.safe_evidence(r)
+    assert len(records)==1 and records[0]["publisher"]=="Fixture"
+    assert records[0]["source_url"]=="https://example.com/a"
