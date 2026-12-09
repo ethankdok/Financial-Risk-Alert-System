@@ -71,3 +71,30 @@ def test_evidence_source_and_cutoff():
     records=s.safe_evidence(r)
     assert len(records)==1 and records[0]["publisher"]=="Fixture"
     assert records[0]["source_url"]=="https://example.com/a"
+
+
+def test_selected_case_is_separate_and_has_actual_features(monkeypatch):
+    import pytest
+    from app.services.news_rf7_case import case_row
+    case=case_row("3191","2019Q2")
+    assert len(case["evidence"])==10 and case["record_count"]==10
+    assert all(case["window_start"]<=e["published_date"]<=case["window_end"] for e in case["evidence"])
+    assert set(case["features"])==set(s.FEATURES)
+    assert all(np.isfinite(s.values(case)))
+    with pytest.raises(ValueError):s.validate_row(case)
+    assert case_row("3191","2027Q1") is None
+    m=model()
+    monkeypatch.setenv("FINTRUST_RF7_MODEL_PATH","fixture-model")
+    monkeypatch.setenv("FINTRUST_RF7_SNAPSHOT_PATH","fixture-snapshot")
+    monkeypatch.setattr(s,"load_model",lambda path:m)
+    monkeypatch.setattr(s,"load_snapshot",lambda path,bucket:({},0))
+    single=s.dashboard("3191","2019Q2")
+    batch=s.watchlist_scores(["3191","2330"],"2019Q2")["items"]
+    assert single["status"]=="available"
+    assert single["analysis_scope"]=="selected_historical_records"
+    assert batch[0]["analysis_scope"]==single["analysis_scope"]
+    assert abs(single["display_score"]-batch[0]["display_score"])<1e-9
+    assert len(single["features"])==7 and len(single["evidence"])==10
+    assert len(single["feature_explanations"])==7
+    assert batch[1]["status"]=="unavailable"
+    assert s.dashboard("3191","2027Q1")["status"]=="unavailable"
