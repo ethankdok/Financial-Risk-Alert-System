@@ -9,6 +9,8 @@ COPY fintrust_backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY fintrust_backend/app ./app
+COPY fintrust_backend/scripts ./scripts
+COPY fintrust_backend/research/fresh_downloader ./research/fresh_downloader
 # Frozen teammate JSD calculator (Method A); jsd_method.py checks its SHA-256 at load.
 COPY data_shift.py ./data_shift.py
 # Same private, SHA-pinned Cofacts artifact as Flask; no training data.
