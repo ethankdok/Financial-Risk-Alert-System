@@ -1,0 +1,40 @@
+name: FinTrust control-company historic news seed fulltext test
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths:
+      - '.github/workflows/control-seed-crawl.yml'
+      - 'news_crawler/control_seed_8_historical_articles.csv'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sample-control-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install -r news_crawler/requirements.txt
+      - name: Crawl original dated publisher URLs
+        run: |
+          python news_crawler/crawl_news.py --input news_crawler/control_seed_8_historical_articles.csv --out news_crawler/control_seed_crawl --timeout 15 --delay 3
+      - name: Compute eight text features
+        run: |
+          python news_crawler/extract_news_features.py --crawl news_crawler/control_seed_crawl/crawl_results.csv --articles news_crawler/control_seed_crawl --out news_crawler/control_seed_features
+      - name: Audit extraction quality
+        run: |
+          python news_crawler/audit_news_text.py --crawl news_crawler/control_seed_crawl/crawl_results.csv --articles news_crawler/control_seed_crawl --out news_crawler/control_seed_features/news_quality_audit.csv
+      - name: Upload research metadata (no copyrighted article fulltext)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controls-historical-seed-audit
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            news_crawler/control_seed_crawl/crawl_results.csv
+            news_crawler/control_seed_features/*.csv
