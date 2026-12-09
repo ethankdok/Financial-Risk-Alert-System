@@ -54,6 +54,33 @@ def create_research_blueprint(client: FinTrustClient | None = None):
         except FinTrustClientError as exc:
             return failure(exc)
 
+    # Disclosure radar uses the same research namespace as the existing read-only proxy.
+    # The original RF7 routes are deliberately untouched.
+    def risk_forward(path: str):
+        try:
+            data = get_client().research_get(path)
+            if isinstance(data, dict) and data.get("success") is True and "data" in data:
+                data = data["data"]
+            response = respond({"success": True, "data": data})
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        except FinTrustClientError as exc:
+            # A missing upstream router is different from a company absent from an export.
+            detail = exc.detail.get("detail") if isinstance(exc.detail, dict) else exc.detail
+            if exc.status_code == 404 and (detail is None or detail == "Not Found"):
+                return respond({"success": False, "error": "Model not exported", "status_code": 503}, 503)
+            return failure(exc)
+
+    @blueprint.get("/api/research/risk/companies/<ticker>")
+    def research_risk_company(ticker: str):
+        if not _TICKER.fullmatch(ticker):
+            return invalid("Invalid ticker.")
+        return risk_forward(f"/risk/companies/{ticker}")
+
+    @blueprint.get("/api/research/risk/model-card")
+    def research_risk_model_card():
+        return risk_forward("/risk/model-card")
+
     @blueprint.get("/api/research/health")
     def research_health():
         return forward("/health")
