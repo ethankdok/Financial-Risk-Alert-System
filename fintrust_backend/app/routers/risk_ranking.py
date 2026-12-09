@@ -74,3 +74,18 @@ def forecast(ticker: str = PathParam(..., pattern=r"^\d{4,6}$")):
         raise HTTPException(status_code=404, detail="No prospective forecast for this company.")
     return dict(version=data.get("version"), generated_at=data.get("generated_at"),
                 index_basis=data.get("index_basis"), scores=rows)
+
+@router.post("/forecast/{ticker}/jobs")
+def create_forecast_job(ticker: str = PathParam(..., pattern=r"^\d{4,6}$"), target_quarter: str = Query(..., pattern=r"^\d{4}Q[1-4]$")):
+    from app.services import forecast_jobs
+    return forecast_jobs.create(ticker, target_quarter)
+
+@router.get("/forecast/jobs/{job_id}")
+def forecast_job(job_id: str = PathParam(..., pattern=r"^[a-f0-9]{32}$")):
+    from app.services import forecast_jobs
+    return forecast_jobs.get(job_id)
+
+@router.post("/forecast/jobs/{job_id}/cancel")
+def cancel_forecast_job(job_id: str = PathParam(..., pattern=r"^[a-f0-9]{32}$")):
+    from app.services import forecast_jobs
+    return forecast_jobs.cancel(job_id)
