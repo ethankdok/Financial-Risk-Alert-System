@@ -34,7 +34,7 @@ def main():
             if "/api/" in url:return route.fulfill(json={"success":True,"data":{"companies":[]}})
             return route.continue_()
         page.route("**/*",intercept)
-        page.goto(base+"/financial-risk-forecast.html?ticker=9001")
+        page.goto(base+"/financial-risk-forecast.html?ticker=9001&mode=historical_backtest")
         page.locator(".radar-model .radar-score strong").first.wait_for()
         assert page.locator(".radar-model .radar-score strong").first.inner_text()=="92"
         assert page.locator(".radar-secondary .radar-score strong").inner_text()=="98"
@@ -56,7 +56,7 @@ def main():
         assert "2024-09-30" in page.locator(".radar-meta").inner_text()
         print("PASS quarter selection, zero index, absent body model, null metrics")
         for ticker,msg in [("9002","研究樣本中沒有這家公司的預警資料"),("9003","模型尚未匯出"),("9004","暫時無法讀取預警資料")]:
-            page.goto(base+"/financial-risk-forecast.html?ticker="+ticker)
+            page.goto(base+"/financial-risk-forecast.html?mode=historical_backtest&ticker="+ticker)
             page.get_by_text(msg,exact=True).wait_for()
         assert page.get_by_role("button",name="重試").count()==1
         print("PASS 404, 503, network retry")
