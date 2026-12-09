@@ -42,6 +42,19 @@ def main():
     assert case["analysis_scope"]=="selected_historical_records"
     assert len(case["features"])==7 and len(case["evidence"])==10
     assert abs(case["display_score"]-case_batch["display_score"])<1e-8
+    future=json.loads(get(a.base,"/api/financial/news-rf7/companies/2330/2027Q1"))["data"]
+    future_batch=json.loads(get(a.base,"/api/financial/news-rf7/watchlist",{"tickers":["2330"],"period":"2027Q1"}))["data"]["items"][0]
+    assert future["status"]=="available",future
+    assert future["analysis_scope"]=="selected_prospective_records"
+    assert len(future["features"])==7 and len(future["evidence"])==11
+    assert all(e["published_date"]<="2026-12-09" for e in future["evidence"])
+    assert abs(future["display_score"]-3.6060099737135944)<1e-8
+    assert abs(future["display_score"]-future_batch["display_score"])<1e-8
+    assert abs(1+0.99*(future["baseline_score"]+sum(f["contribution"] for f in future["features"]))-future["display_score"])<1e-8
+    ui=get(a.base,"/ft-news-rf7.js")
+    assert '風險分數計算公式' in ui
+    assert 'rf7-source-directory rf7-collapse' in ui and 'rf7-evidence rf7-collapse' in ui
+    print("PASS prospective case 2330 2027Q1: score",round(future["display_score"],4),"records",len(future["evidence"]))
     print("PASS RF7 routes, separate pages, provenance and score consistency:",x["status"])
     print("PASS historical case 3191 2019Q2: score",round(case["display_score"],4),"records",len(case["evidence"]))
 if __name__=="__main__":main()
