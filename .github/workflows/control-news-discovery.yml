@@ -32,11 +32,15 @@ jobs:
       - name: Discover historical news (8 companies pilot)
         run: |
           python news_crawler/discover_control_news.py --manifest news_crawler/control_manifest_192.csv --out news_crawler/control_discovery_pilot --limit-companies 8 --delay 4.0
+      - name: Probe FinMind historical stock news API
+        run: python news_crawler/probe_finmind.py
       - name: Upload pilot audit
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: control-news-discovery-pilot
-          path: news_crawler/control_discovery_pilot/
+          path: |
+            news_crawler/control_discovery_pilot/
+            news_crawler/finmind_probe.json
           if-no-files-found: warn
           retention-days: 7
