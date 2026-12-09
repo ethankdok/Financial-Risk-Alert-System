@@ -1,0 +1,85 @@
+name: FinTrust 84 missing firms historical-date recovery and sentiment features
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths: ['.github/workflows/control84-datefiltered-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install public article-extraction dependencies
+        run: python -m pip install -r news_crawler/requirements.txt
+      - name: Get first-wave 192-company audit to identify 84 missing firms
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p news_crawler/previous_coverage
+          gh run download 48361719383 --repo "$GITHUB_REPOSITORY" -n fintrust-192-controls-phase1-audit -D news_crawler/previous_coverage
+      - name: Recover old-year article URLs with public date-filtered index
+        run: |
+          python -m news_crawler.discover_moneydj_datefiltered --cohort news_crawler/control_manifest_192.csv --coverage news_crawler/previous_coverage/control192_queue/control_coverage_192.csv --out news_crawler/datefiltered84 --max-pages 2 --max-per-company 20 --delay 3.5
+      - name: Prepare fair multi-company pre-cutoff crawl sample
+        run: |
+          python - <<'PY'
+          import csv,collections,pathlib
+          p=pathlib.Path('news_crawler/datefiltered84/datefiltered_crawl_manifest.csv')
+          with p.open(encoding='utf-8-sig') as f:all_rows=list(csv.DictReader(f))
+          by=collections.defaultdict(list)
+          for r in all_rows:by[r['公司代碼']].append(r)
+          selected=[]
+          for k in range(3):
+              for code in sorted(by):
+                  if len(by[code])>k:selected.append(by[code][k])
+          out=pathlib.Path('news_crawler/datefiltered84/crawl_sample.csv')
+          with out.open('w',encoding='utf-8-sig',newline='') as f:
+              w=csv.DictWriter(f,fieldnames=['公司','公司代碼','發布日期','事件季度','標題','文件摘要','原始新聞網址（可爬蟲）'])
+              w.writeheader();w.writerows(selected)
+          print('Recovered-index companies:',len(by))
+          print('Selected first-three news URLs/company:',len(selected))
+          PY
+      - name: Crawl dated original article pages
+        run: |
+          python news_crawler/crawl_news.py --input news_crawler/datefiltered84/crawl_sample.csv --out news_crawler/datefiltered84_fulltext --delay 3.5 --timeout 12
+      - name: Compute eight news sentiment and risk features from fulltext
+        run: |
+          python news_crawler/extract_news_features.py --crawl news_crawler/datefiltered84_fulltext/crawl_results.csv --articles news_crawler/datefiltered84_fulltext --out news_crawler/datefiltered84_features
+      - name: Audit source identity and extracted text quality
+        run: |
+          python news_crawler/audit_news_text.py --crawl news_crawler/datefiltered84_fulltext/crawl_results.csv --articles news_crawler/datefiltered84_fulltext --out news_crawler/datefiltered84_features/news_quality_audit.csv
+      - name: Report incremental real coverage
+        if: always()
+        run: |
+          python - <<'PY'
+          import pathlib,csv,collections
+          root=pathlib.Path('news_crawler')
+          for n in ['datefiltered84/datefiltered_summary.json','datefiltered84_fulltext/crawl_results.csv','datefiltered84_features/news_event_features.csv']:
+              p=root/n
+              if p.exists() and p.suffix=='.json':print(p.read_text(encoding='utf-8'));continue
+              if p.exists():
+                  with p.open(encoding='utf-8-sig') as f:rows=list(csv.DictReader(f))
+                  print(n,'rows:',len(rows))
+                  if n.endswith('crawl_results.csv'):
+                      print(dict(collections.Counter(x['status'] for x in rows)))
+                      print('with fulltext companies:',len({x['company_code'] for x in rows if x['status']=='TEXT_EXTRACTED_UNVERIFIED'}))
+          PY
+      - name: Save citation, audit and feature CSV only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrust-recovered84-datefiltered-article-features
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            news_crawler/datefiltered84/*.csv
+            news_crawler/datefiltered84/*.json
+            news_crawler/datefiltered84_fulltext/crawl_results.csv
+            news_crawler/datefiltered84_features/*.csv
