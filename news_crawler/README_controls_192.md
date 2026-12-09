@@ -40,3 +40,14 @@ python news_crawler/audit_news_text.py --crawl news_crawler/control_results/craw
 - `negative_news_ratio` 等欄位是初版中文關鍵詞規則分數，尚非已驗證的情緒模型；`official_negative_ratio` 無官方來源時保持 NA，勿填 0。
 - 沒有新聞、來源無法查詢與官方確認失敗是不同情況，三者都不能被直接視作無風險。
 - 先完成兩類可比新聞資料後，才以公司為單位做分組驗證；切勿用新聞有無預測 Y，或以同一公司新聞同時進入訓練與測試。
+
+## 2026-12-10 實際覆蓋率擴充
+
+- MoneyDJ 歷史搜尋表單的公開日期參數（`last`、`end`）已透過真實查詢驗證：可直接指定例如 2018/07/01~2020/06/30，避免僅搜尋最新兩頁造成大量假性無新聞。
+- `.github/workflows/control84-datefiltered-recovery.yml`：對原本沒有候選網址的 84 家執行限定日期搜尋、選取樣本、擷取全文、計算 8X 並做品質稽核。
+- `.github/workflows/control192-fulltext-phase2.yml`：從第一輪 396 筆候選中，補抓其餘 276 筆原文，保留 robots 與速度限制。
+- `.github/workflows/control192-final-merge.yml`：等待兩批完成後，把 phase1、control30、seed8、phase2、recovered84 五批去重並在各家公司預測截止日前 730 天內彙總到 `control192_pre_cutoff_news_8X.csv`，資料沒有新聞不填 0。
+- 首批 120 筆候選中 118 筆已擷取；加上既有歷史種子後，完成批次的去重新聞合計 151 篇、涉及 109 家公司。新聞文字符合技術擷取條件不代表人工已驗證內容。
+- `sentiment_change` 僅以截止日當季對緊接前季計算，非任意前兩個有新聞的季度。
+- 新聞頁面與 MOPS 官方重大訊息應保留不同來源類型；官方負面比例只能依**確認屬官方網域**的資料計算，不可將 MoneyDJ 轉載頁直接當作官方來源。
+- 缺值比例僅針對已完成批次之快照有效；新的 Github Actions batch 完成後須重新統計。
