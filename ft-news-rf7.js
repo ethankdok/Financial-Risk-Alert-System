@@ -74,7 +74,7 @@ function sourceDirectory(box,data){
   }
  }else note(panel,t("尚未取得本次預測的實際原始資料連結。","No actual source links available for this forecast."));
  if(data?.window_end)note(panel,t("資料觀察期間：","Observation window: ")+data.window_start+" – "+data.window_end);
- if(data?.source_set_id)note(panel,t("來源集合版本：","Source set version: ")+data.source_set_id);
+ if(data?.record_count)note(panel,t("本次使用資料：","Records used: ")+data.record_count+t(" 筆"," records"));
  const refs=el("details",null,"rf7-reference-links");refs.append(el("summary",t("官方資料查詢入口（不代表本次已擷取）","Official reference portals (not evidence of collection)")));
  for(const [name,url] of [["公開資訊觀測站 MOPS","https://mops.twse.com.tw/"],["TWSE OpenAPI","https://openapi.twse.com.tw/"],["TPEx OpenAPI","https://www.tpex.org.tw/openapi/"]]){
   const a=el("a",name+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";refs.append(a);
@@ -92,6 +92,7 @@ function render(data){
  const target=Number(data.period.slice(0,4))*4+Number(data.period.slice(-1))-1;
  note(box,[data.company_name,prefix,target>current?t("未來季度預警","Future-quarter forecast"):t("歷史時點回測","Historical as-of assessment")].filter(Boolean).join(" · "));
  note(box,t("新聞與重大訊息觀察期間：","News and disclosure observation window: ")+data.window_start+" – "+data.window_end);
+ if(data.analysis_scope==="selected_historical_records")note(box,t("歷史個案試算：採用選錄資料與暫定特徵計算口徑，非完整歷史預警結果。","Historical case calculation using selected records and provisional feature definitions; not a complete historical forecast."));
  box.append(scoreCard(Number.isFinite(data.display_score)?data.display_score:displayScore(data.score),data));
  const features=(Array.isArray(data.features)?data.features:[]).map(f=>({...f,contribution:Number.isFinite(f.contribution)?0.99*f.contribution:null}));
  const impacts=el("section",null,"rf7-card rf7-impacts");impacts.id="ft-rf7-drivers";impacts.dataset.ftSection="主要預警訊號";impacts.dataset.ftSectionEn="Key warning signals";
@@ -117,7 +118,7 @@ function render(data){
  const thead=el("thead");thead.append(tr);table.append(thead);const tbody=el("tbody");
  for(const key of Object.keys(labels)){
   const f=features.find(x=>x.feature===key);if(!f)continue;
-  const r=el("tr"),name=el("td");name.append(el("strong",label(key)),el("small",t(labels[key][2],labels[key][3])));r.append(name);
+  const r=el("tr"),name=el("td");name.append(el("strong",label(key)),el("small",t(labels[key][2],labels[key][3])));if(data.feature_explanations?.[key])name.append(el("small",data.feature_explanations[key]));r.append(name);
   for(const v of [f.imputed?t("缺值","Missing"):num(f.value,4),num(f.reference_value,4),num(f.imputed?f.reference_value:f.value,4),signed(f.contribution)])r.append(el("td",v));
   tbody.append(r);
  }
@@ -133,10 +134,7 @@ function render(data){
   evidence.append(a);
  }
  box.append(evidence);sourceDirectory(box,data);
- const method=el("details",null,"rf7-method");method.append(el("summary",t("分數定義與模型資訊","Score definition and model information")),
- el("p",t("顯示分數 = 1 + 99 × Random Forest 未校準的正類模型輸出，特徵貢獻同步按 0.99 換算；不是財報造假機率。個別解釋為固定訓練中位數參考向量的精確 Shapley 分解（128種特徵組合），不代表因果效果。","Displayed score = 1 + 99 × uncalibrated Random Forest positive-class output; contributions are scaled by 0.99. It is not a fraud probability. Exact fixed-median Shapley allocation over 128 coalitions is not causal.")),
- el("p",t("研究模型：179家公司（7個正例、172個暫定負例），4折交叉驗證 Recall 28.57%、F1 33.33%、AP 27.04%。首次公開揭露日期尚未完全核實。","Research model: 179 companies (7 positive, 172 provisional negative), 4-fold CV recall 28.57%, F1 33.33%, AP 27.04%. First public revelation dates remain incompletely verified.")));
- box.append(method);
+ const method=el("details",null,"rf7-method");method.append(el("summary",t("分數計算說明","Score calculation")),el("p",t("分數按 1 至 100 尺度呈現；特徵貢獻以基準值計算，非造假機率或因果推論。","Scores are displayed on a 1–100 scale. Contributions are relative to a reference; they are not fraud probabilities or causal estimates.")));box.append(method);
 }
 async function load(ticker,period,companyName){
  const id=++seq;last=null;const box=section();if(!box)return;
@@ -145,7 +143,7 @@ async function load(ticker,period,companyName){
  try{
   const r=await fetch("/api/financial/news-rf7/companies/"+encodeURIComponent(ticker)+"/"+encodeURIComponent(period),{credentials:"same-origin",cache:"no-store"});
   if(!r.ok)throw Error("request failed");const p=await r.json();if(!p.success)throw Error("request failed");
-  if(id!==seq)return;last={...p.data,company_name:companyName};render(last);
+  if(id!==seq)return;last={...p.data,company_name:p.data.company_name||companyName};render(last);
  }catch(_){if(id===seq){last={ticker,period,status:"unavailable"};render(last);}}
 }
 window.FTNewsRF7={load,pending,render};
