@@ -71,6 +71,19 @@ def create_financial_blueprint(client: FinTrustClient | None = None, admin_requi
         except FinTrustClientError as exc:
             return handle_error(exc)
 
+    @blueprint.get("/api/financial/news-rf7/companies/<ticker>/<period>")
+    def news_rf7_dashboard(ticker,period):
+        import re
+        if not re.fullmatch(r"\d{4,6}",ticker) or not re.fullmatch(r"20\d{2}Q[1-4]",period):
+            return to_response({"success":False,"error":"Invalid company or period"},400)
+        try:
+            data=get_client().request("GET","/api/v1/financial/news-rf7/companies/"+ticker+"/"+period)
+            response=to_response({"success":True,"data":data})
+            response.headers["Cache-Control"]="no-store"
+            return response
+        except FinTrustClientError as exc:
+            return handle_error(exc)
+
     @blueprint.get("/api/financial/live-query/health")
     def live_query_health():
         return job_proxy("GET", "/health", timeout=15.0)
