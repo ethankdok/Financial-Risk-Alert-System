@@ -22,6 +22,21 @@ document.addEventListener("DOMContentLoaded",()=>{
   const url=new URL(location.href);url.searchParams.set("ticker",r.ticker);url.searchParams.set("period",period.value);history.replaceState(null,"",url);
   window.FTNewsRF7?.load(r.ticker,period.value,r.name);
  });
+ const follow=document.getElementById("ft-forecast-follow"),feedback=document.getElementById("ft-forecast-follow-status");
+ follow?.addEventListener("click",async()=>{
+  const r=record();if(!r){feedback.textContent=t("請先選擇公司","Select a company first");return;}
+  follow.disabled=true;feedback.textContent=t("正在儲存…","Saving…");
+  try{
+   const member=await window.MemberAuth.getMember();
+   if(!member){location.href="login.html?next="+encodeURIComponent("financial-risk-forecast.html");return;}
+   const existing=await window.MemberAuth.api("/api/member/watchlist");
+   if(!(existing.items||[]).some(item=>String(item.ticker)===String(r.ticker))){
+    await window.MemberAuth.api("/api/member/watchlist",{method:"POST",body:JSON.stringify({ticker:r.ticker,alert_enabled:true})});
+   }
+   feedback.textContent=t("已加入追蹤，可在會員中心查看","Added to watchlist. View in My account.");
+  }catch(_){feedback.textContent=t("無法儲存追蹤，請重試","Could not save watchlist. Try again.");}
+  finally{follow.disabled=false;}
+ });
  const code=query.get("ticker");if(/^\d{4,6}$/.test(code||"")){input.value=code;form.requestSubmit();}else reset();
 });
 })();
