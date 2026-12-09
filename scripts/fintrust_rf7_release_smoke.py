@@ -28,5 +28,17 @@ def main():
     assert x["status"]==y["status"] and x["status"] in ("available","unavailable")
     if x["status"]=="available":assert abs(x["display_score"]-y["display_score"])<1e-8
     else:assert "display_score" not in x and "display_score" not in y
+    assert "本頁目錄" not in get(a.base,"/financial-risk-forecast.html")
+    assert "未來財報不實風險分析" in get(a.base,"/financial-risk-forecast.html")
+    assert "profileForm" not in get(a.base,"/member.html")
+    assert "profileForm" in get(a.base,"/member-settings.html")
+    assert "preferenceForm" in get(a.base,"/member-settings.html")
+    case=json.loads(get(a.base,"/api/financial/news-rf7/companies/3191/2019Q2"))["data"]
+    case_batch=json.loads(get(a.base,"/api/financial/news-rf7/watchlist",{"tickers":["3191"],"period":"2019Q2"}))["data"]["items"][0]
+    assert case["status"]=="available",case
+    assert case["analysis_scope"]=="selected_historical_records"
+    assert len(case["features"])==7 and len(case["evidence"])==10
+    assert abs(case["display_score"]-case_batch["display_score"])<1e-8
     print("PASS RF7 routes, separate pages, provenance and score consistency:",x["status"])
+    print("PASS historical case 3191 2019Q2: score",round(case["display_score"],4),"records",len(case["evidence"]))
 if __name__=="__main__":main()
