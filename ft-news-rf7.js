@@ -19,7 +19,7 @@ const node=()=>document.getElementById("ft-news-rf7");
 let seq=0,last=null;
 function section(){
  const box=node();if(!box)return null;box.replaceChildren();
- const head=el("div",null,"rf7-head");head.append(el("h2",t("未來財報不實風險","Future financial misstatement risk")),el("span",t("Random Forest · 7X · 研究模型","Random Forest · 7X · Research model"),"rf7-tag"));box.append(head);return box;
+ const head=el("div",null,"rf7-head");head.append(el("h2",t("風險分析結果","Risk analysis results")));box.append(head);return box;
 }
 function note(box,msg){box.append(el("p",msg,"rf7-note"));}
 function gauge(score){
@@ -51,7 +51,7 @@ function scoreCard(score,data){
  const card=el("section",null,"rf7-forecast-score");
  card.append(el("h3",t("未來財報不實風險分數","Future financial misstatement risk score")),gauge(score));
  const scale=el("div",null,"rf7-forecast-scale");scale.append(el("span",t("較低風險訊號","Lower risk signal")),el("span",t("較高風險訊號","Higher risk signal")));card.append(scale);
- note(card,t("分數越高，代表模型辨識到的風險訊號越強；不是經校準的造假機率。","Higher scores indicate stronger model risk signals; not a calibrated fraud probability."));
+ note(card,t("分數越高，風險訊號越強。分數用於輔助查核。","Higher scores indicate stronger risk signals for review."));
  if(data&&Number.isFinite(score))note(card,t("參考基準：","Reference baseline: ")+num(displayScore(data.baseline_score),2)+" · "+t("實際觀測特徵：","Measured features: ")+data.observed_features+"/7");
  return card;
 }
@@ -109,7 +109,20 @@ function render(data){
   row.append(name,track,el("strong",signed(f.contribution),f.contribution>0?"rf7-positive":"rf7-negative"));list.append(row);
  }
  impacts.append(list);box.append(impacts);
- const evidence=el("details",null,"rf7-card rf7-evidence");evidence.id="ft-rf7-evidence";evidence.dataset.ftSection="新聞與重大訊息證據";evidence.dataset.ftSectionEn="News and disclosure evidence";evidence.append(el("summary",t("新聞與重大訊息證據","News and material disclosure evidence")));
+ const details=el("section",null,"rf7-card rf7-feature-details");
+ details.append(el("h3",t("風險特徵計算明細","Risk feature details")));
+ note(details,t("原始特徵值、基準值、實際輸入與對本次分數的影響。缺值以訓練中位數補值時會標示。","Observed feature, reference, effective input and signed contribution. Median imputation is explicitly indicated."));
+ const wrap=el("div",null,"rf7-table-scroll"),table=el("table",null,"rf7-detail-table");
+ const tr=el("tr");for(const h of [t("分析指標","Feature"),t("觀測值","Observed"),t("參考基準","Reference"),t("實際輸入","Effective input"),t("分數影響","Score impact")])tr.append(el("th",h));
+ const thead=el("thead");thead.append(tr);table.append(thead);const tbody=el("tbody");
+ for(const key of Object.keys(labels)){
+  const f=features.find(x=>x.feature===key);if(!f)continue;
+  const r=el("tr"),name=el("td");name.append(el("strong",label(key)),el("small",t(labels[key][2],labels[key][3])));r.append(name);
+  for(const v of [f.imputed?t("缺值","Missing"):num(f.value,4),num(f.reference_value,4),num(f.imputed?f.reference_value:f.value,4),signed(f.contribution)])r.append(el("td",v));
+  tbody.append(r);
+ }
+ table.append(tbody);wrap.append(table);details.append(wrap);box.append(details);
+ const evidence=el("section",null,"rf7-card rf7-evidence");evidence.id="ft-rf7-evidence";evidence.dataset.ftSection="新聞與重大訊息證據";evidence.dataset.ftSectionEn="News and disclosure evidence";evidence.append(el("h3",t("新聞與重大訊息證據","News and material disclosure evidence")));
  const items=Array.isArray(data.evidence)?data.evidence:[];
  if(!items.length)note(evidence,t("尚未提供與此特徵快照配對的原文證據。","No source excerpts were supplied with this feature snapshot."));
  for(const e of items){
