@@ -14,6 +14,23 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r fintrust_backend/requirements.txt pytest
-      - run: node --check ft-news-rf7.js && node --check ft-risk-forecast.js && node --check ft-site.js && node --check ft-i18n.js && node --check ft-mops-report.js
+      - run: node --check ft-news-rf7.js && node --check ft-risk-forecast.js && node --check ft-member-risk.js && node --check ft-site.js && node --check ft-i18n.js && node --check ft-mops-report.js
+      - name: Verify public entry points and member page scripts
+        run: |
+          python - <<'PY'
+          import re, pathlib, subprocess, tempfile
+          home=pathlib.Path('index.html').read_text()
+          nav=pathlib.Path('ft-site.js').read_text()
+          member=pathlib.Path('member.html').read_text()
+          assert 'href="analysis.html" class="ft-circle-link"' not in home
+          assert '["integrated","analysis.html","nav.newsVerification"]' not in nav
+          assert 'ft-forecast-follow' in pathlib.Path('financial-risk-forecast.html').read_text()
+          assert '我的風險追蹤儀表板' in member
+          with tempfile.TemporaryDirectory() as directory:
+              for i, script in enumerate(re.findall(r'<script>(.*?)</script>', member, re.S)):
+                  path=pathlib.Path(directory)/f'{i}.js'
+                  path.write_text(script)
+                  subprocess.run(['node','--check',str(path)],check=True)
+          PY
       - run: python -m py_compile financial_routes.py fintrust_backend/app/routers/news_rf7.py
       - run: cd fintrust_backend && python -m pytest tests/test_news_rf7_dashboard.py -q
