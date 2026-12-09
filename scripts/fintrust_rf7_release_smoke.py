@@ -29,6 +29,9 @@ def main():
     if x["status"]=="available":assert abs(x["display_score"]-y["display_score"])<1e-8
     else:assert "display_score" not in x and "display_score" not in y
     assert "本頁目錄" not in get(a.base,"/financial-risk-forecast.html")
+    assert "歷史個案：和進" not in get(a.base,"/financial-risk-forecast.html")
+    assert "不代表本次已擷取" not in get(a.base,"/ft-news-rf7.js")
+    assert "FTForecastCompanyName" in get(a.base,"/ft-risk-forecast.js")
     assert "未來財報不實風險分析" in get(a.base,"/financial-risk-forecast.html")
     assert "profileForm" not in get(a.base,"/member.html")
     assert "profileForm" in get(a.base,"/member-settings.html")
