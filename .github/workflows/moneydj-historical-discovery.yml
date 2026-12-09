@@ -20,7 +20,7 @@ jobs:
         run: python -m pip install requests beautifulsoup4
       - name: Historical MoneyDJ index pilot (4 verified control companies)
         run: |
-          python news_crawler/discover_moneydj_historical.py --manifest news_crawler/control_manifest_192.csv --codes 1802,1810,1817,2002 --max-pages 2 --delay 3 --out news_crawler/moneydj_pilot
+          python news_crawler/discover_moneydj_historical.py --manifest news_crawler/control_manifest_192.csv --codes 1802,1810,1817,2002 --names news_crawler/control_fullnames_pilot4.csv --max-pages 2 --delay 3 --out news_crawler/moneydj_pilot
       - name: Report status
         if: always()
         run: |
