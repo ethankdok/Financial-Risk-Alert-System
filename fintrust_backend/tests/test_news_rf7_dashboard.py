@@ -98,3 +98,26 @@ def test_selected_case_is_separate_and_has_actual_features(monkeypatch):
     assert len(single["feature_explanations"])==7
     assert batch[1]["status"]=="unavailable"
     assert s.dashboard("3191","2027Q1")["status"]=="unavailable"
+
+
+def test_prospective_selected_case(monkeypatch):
+    from app.services.news_rf7_case import case_row
+    r=case_row("2330","2027Q1")
+    assert r["analysis_scope"]=="selected_prospective_records"
+    assert len(r["evidence"])==r["record_count"]==11
+    assert all(r["window_start"]<=e["published_date"]<=r["window_end"]<"2027-01-01" for e in r["evidence"])
+    assert set(r["features"])==set(s.FEATURES)
+    assert all(np.isfinite(s.values(r)))
+    assert abs(r["features"]["negative_news_ratio"]-1/11)<1e-12
+    assert not r["coverage_verified"] and not r["training_feature_parity_verified"]
+    monkeypatch.setenv("FINTRUST_RF7_MODEL_PATH","fixture-model")
+    monkeypatch.setenv("FINTRUST_RF7_SNAPSHOT_PATH","fixture-snapshot")
+    monkeypatch.setattr(s,"load_model",lambda path:model())
+    monkeypatch.setattr(s,"load_snapshot",lambda path,bucket:({},0))
+    a=s.dashboard("2330","2027Q1")
+    b=s.watchlist_scores(["2330"],"2027Q1")["items"][0]
+    assert a["status"]==b["status"]=="available"
+    assert a["analysis_scope"]==b["analysis_scope"]=="selected_prospective_records"
+    assert abs(a["display_score"]-b["display_score"])<1e-9
+    assert abs(s.display_score(a["baseline_score"])+0.99*sum(f["contribution"] for f in a["features"])-a["display_score"])<1e-9
+    assert len(a["evidence"])==11 and len(a["features"])==7
