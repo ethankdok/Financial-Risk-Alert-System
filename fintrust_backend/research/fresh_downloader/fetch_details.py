@@ -63,27 +63,50 @@ def fetch_order(code):
     return (0 if code in CASES else 1, hashlib.md5(code.encode()).hexdigest())
 
 
-def pick(cohort, root, per_sample, skip_routine=False):
+def sample_rows(s, root, skip_routine=False):
+    """Listing rows (date+time, identity) of one sample inside its 24-month pre-cutoff window, newest first."""
+    cutoff = qstart(s["target_quarter"]) - timedelta(days=1)
+    lo = cutoff - timedelta(days=round(24 * 30.4))
+    rows = []
+    for f in sorted((root / "events" / s["ticker"]).glob("*.json")):
+        for r in json.loads(f.read_text(encoding="utf-8")):
+            ident = row_identity(r.get("raw_row", ""))
+            if not ident:
+                continue
+            d = f"{ident['spoke_date'][:4]}-{ident['spoke_date'][4:6]}-{ident['spoke_date'][6:]}"
+            if lo.isoformat() <= d <= cutoff.isoformat():
+                if skip_routine and classify(r.get("title", ""), "")[1]:
+                    continue
+                rows.append((d + ident["spoke_time"], ident))
+    return sorted(rows, key=lambda x: x[0], reverse=True)
+
+
+def choose_controls(cohort, root, k, skip_routine=False):
+    """Matched subset: every case + the first k controls of its industry in fetch_order (a fixed pseudo-random order
+    by ticker hash, so the choice is reproducible and independent of the label). Controls with no usable listing rows
+    (no MOPS record / not a public issuer / no events in the window) do not take a slot. k=0 keeps everyone."""
+    if not k:
+        return list(cohort)
+    keep = [s for s in cohort if s.get("y") in (1, "1") or s["ticker"] in CASES]
+    industries = {s.get("industry") for s in keep}
+    taken = {i: 0 for i in industries}
+    for s in sorted((s for s in cohort if s not in keep), key=lambda s: fetch_order(s["ticker"])):
+        i = s.get("industry")
+        if i in taken and taken[i] < k and sample_rows(s, root, skip_routine):
+            keep.append(s)
+            taken[i] += 1
+    return keep
+
+
+def pick(cohort, root, per_sample, skip_routine=False, controls_per_case=0):
     """Same rule for every sample: the latest in-window listing rows on/before cutoff (per_sample=0: all of them).
     With skip_routine, rows whose 主旨 is a routine template (shareholder-meeting notice, monthly liquidity template,
     investor call, dividend resolution, committee roster) are left out; generic headlines are always kept.
+    With controls_per_case=k, only the cases and k controls per case industry are kept (see choose_controls).
     Dedup across samples."""
     want = {}
-    for s in cohort:
-        cutoff = qstart(s["target_quarter"]) - timedelta(days=1)
-        lo = cutoff - timedelta(days=round(24 * 30.4))
-        rows = []
-        for f in sorted((root / "events" / s["ticker"]).glob("*.json")):
-            for r in json.loads(f.read_text(encoding="utf-8")):
-                ident = row_identity(r.get("raw_row", ""))
-                if not ident:
-                    continue
-                d = f"{ident['spoke_date'][:4]}-{ident['spoke_date'][4:6]}-{ident['spoke_date'][6:]}"
-                if lo.isoformat() <= d <= cutoff.isoformat():
-                    if skip_routine and classify(r.get("title", ""), "")[1]:
-                        continue
-                    rows.append((d + ident["spoke_time"], ident))
-        for _, ident in sorted(rows, key=lambda x: x[0], reverse=True)[: (per_sample or None)]:
+    for s in choose_controls(cohort, root, controls_per_case, skip_routine):
+        for _, ident in sample_rows(s, root, skip_routine)[: (per_sample or None)]:
             want[(ident["co_id"], ident["spoke_date"], ident["spoke_time"], ident["seq_no"])] = ident
     return want
 
@@ -119,10 +142,12 @@ def main():
     a.add_argument("--step", default="2", help="detail request step value (use the one --probe reported OK)")
     a.add_argument("--per-sample", type=int, default=20, help="0 = every in-window event")
     a.add_argument("--non-routine", action="store_true", help="skip routine-template announcements (see body_features.ROUTINE)")
+    a.add_argument("--controls-per-case", type=int, default=0, metavar="K",
+                   help="keep only the cases and K same-industry controls per case (fixed hash order); 0 = all controls")
     a.add_argument("--max-jobs", type=int, default=0)
     a.add_argument("--delay", type=float, default=2)
     x = a.parse_args()
-    if x.delay < 1 or x.per_sample < 0 or x.max_jobs < 0:
+    if x.delay < 1 or x.per_sample < 0 or x.max_jobs < 0 or x.controls_per_case < 0:
         a.error("invalid bounds")
     root = Path(x.out)
     c = Client(root, x.delay)
@@ -130,7 +155,7 @@ def main():
         if x.probe:
             probe(c, root, x.probe)
             return
-        want = pick(read_csv(root / "cohort.csv"), root, x.per_sample, x.non_routine)
+        want = pick(read_csv(root / "cohort.csv"), root, x.per_sample, x.non_routine, x.controls_per_case)
         print("detail pages planned", len(want), flush=True)
         n = 0
         for (code, d, t, seq), ident in sorted(sorted(want.items(), key=lambda kv: (kv[0][1] + kv[0][2], kv[0][3]), reverse=True),

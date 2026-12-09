@@ -77,3 +77,21 @@ class TestFetchDetails(unittest.TestCase):
    self.assertEqual(len(allrows),6);self.assertEqual(len(nonroutine),4)
    self.assertEqual(len(fd.pick(cohort,root,1,False)),2)
   self.assertEqual(sorted(['2330','8084'],key=fd.fetch_order)[0],'8084')
+
+ def test_controls_per_case_keeps_cases_and_first_k_hashed_controls(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d)
+   codes=['8084','1111','2222','3333','4444','9999']
+   for code in codes:
+    (root/'events'/code).mkdir(parents=True)
+    raw=f"seq_no.value='1';spoke_time.value='100000';spoke_date.value='20200301';co_id.value='{code}';TYPEK.value='sii';"
+    (root/'events'/code/'2020.json').write_text(json.dumps([dict(title='為子公司背書保證',raw_row=raw)],ensure_ascii=False),encoding='utf-8')
+   (root/'events'/'9999'/'2020.json').write_text('[]',encoding='utf-8')  # no rows: must not take a slot
+   cohort=[dict(ticker=c,target_quarter='2020Q4',industry='29',y=1 if c=='8084' else 0) for c in codes]
+   cohort.append(dict(ticker='5555',target_quarter='2020Q4',industry='99',y=0))  # industry with no case: dropped
+   kept=[s['ticker'] for s in fd.choose_controls(cohort,root,2)]
+   expected=sorted(['1111','2222','3333','4444'],key=fd.fetch_order)[:2]
+   self.assertEqual(sorted(kept),sorted(['8084']+expected))
+   self.assertEqual(len(fd.pick(cohort,root,0,False,2)),3)
+   self.assertEqual(len(fd.choose_controls(cohort,root,0)),len(cohort))
+
