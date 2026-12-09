@@ -18,7 +18,16 @@ document.addEventListener("DOMContentLoaded",()=>{
  const record=()=>{const raw=input.value.trim();const code=raw.match(/^(\d{4,6})(?:\s|$)/)?.[1]||(/^(和進|和進電子|和進電子股份有限公司|雲嘉南|雲嘉南科技|雲嘉南科技股份有限公司|雲科)$/.test(raw)?"3191":null);return code?(window.FTCompanies?.get(code)||{ticker:code,name:code}):window.FTCompanies?.findInText?.(raw);};
  const displayRecord=r=>{const name=periodName(r.ticker,period.value,r.name);input.value=r.ticker+(name&&name!==r.ticker?" "+name:"");return name;};
  const reset=()=>window.FTNewsRF7?.pending(record()?.ticker||"",period.value);
- window.FTCompanies?.attachAutocomplete({input,list,choose:r=>{displayRecord(r);reset();}});
+ window.FTCompanies?.attachAutocomplete({input,list,
+  displayName:r=>periodName(r.ticker,period.value,r.name),
+  lookup:(raw,industry,limit)=>{
+   const matches=window.FTCompanies.search(raw,industry,limit);
+   if(/^(?:3191\s*)?(?:和進(?:電子(?:股份有限公司)?)?|雲科|雲嘉南(?:科技(?:股份有限公司)?)?)$/.test(raw.trim())){
+    const r=window.FTCompanies.get("3191")||{ticker:"3191",name:"雲嘉南"};
+    return [r,...matches.filter(x=>String(x.ticker)!=="3191")].slice(0,limit);
+   }
+   return matches;
+  },choose:r=>{displayRecord(r);reset();}});
  input.addEventListener("input",reset);period.addEventListener("change",()=>{const r=record();if(r)displayRecord(r);reset();});
  form.addEventListener("submit",e=>{
   e.preventDefault();const r=record();if(!r){input.setCustomValidity(t("請選擇公司或輸入正確代號","Select a company or enter a valid ticker"));input.reportValidity();input.setCustomValidity("");return;}
