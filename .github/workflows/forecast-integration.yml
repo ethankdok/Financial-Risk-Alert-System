@@ -29,3 +29,15 @@ jobs:
       - run: cd fintrust_backend && python -m pytest tests/test_score_quarter.py ../tests/test_forecast_jobs.py -q
       - run: python -m pytest tests/test_processing_dialog.py -q
       - run: python tests/disclosure_radar_browser.py && python tests/forecast_browser.py
+      - name: Scan user-visible source strings for legacy wording
+        if: always()
+        run: |
+          git grep -nE '示範|範例|案例|測試|疑似造假|機率' -- '*.html' '*.js' > legacy-wording-scan.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-query-ui-audit
+          path: |
+            forecast-ui-screenshots/
+            legacy-wording-scan.txt
+          retention-days: 2
