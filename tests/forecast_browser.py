@@ -51,7 +51,7 @@ def main():
         assert page.locator(".radar-level").all_text_contents()==["未見明顯異常訊號"]
         assert page.get_by_text("截至 2026-12-10 的初步預警").count()==1
         assert page.locator(".radar-secondary").count()==0
-        page.locator(".radar-model details summary").first.click()
+        page.get_by_text("詳細資料",exact=True).click()
         assert page.get_by_text("排名位置：33.1 / 100").is_visible()
         page.get_by_text("資料來源與擷取紀錄",exact=True).click()
         page.get_by_text("顯示最近 1 筆，共 427 筆",exact=True).click()

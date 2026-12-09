@@ -14,7 +14,7 @@ function gauge(d){
  if(validScore(d)){
   const wrap=el("div");
   wrap.append(window.FTDisclosureRadar.gauge(d.headline,true));
-  wrap.append(el("div",window.FTDisclosureRadar.levelText(d.headline),"radar-level radar-"+d.headline.level));const detail=el("details");detail.append(el("summary",t("詳細資料","Details")),el("small",t("排名位置：","Ranking position: ")+window.FTDisclosureRadar.fmt(d.headline.index)+" / 100"));wrap.append(detail);
+  wrap.append(el("div",window.FTDisclosureRadar.levelText(d.headline),"radar-level radar-"+d.headline.level));const detail=el("details",null,"ft-accordion"),body=el("div",null,"ft-accordion-body");body.append(el("small",t("排名位置：","Ranking position: ")+window.FTDisclosureRadar.fmt(d.headline.index)+" / 100"));detail.append(el("summary",t("詳細資料","Details")),body);wrap.append(detail);
   return wrap;
  }
  return el("div","—","mw-gauge");

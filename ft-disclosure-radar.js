@@ -85,7 +85,7 @@ function modelPanel(model,small=false){
  const box=el("section",null,"radar-model"+(small?" radar-secondary":""));
  box.append(el("h2",small?t("公告內文模型（實驗版）","Disclosure body model (experimental)"):t("預警等級","Warning level")),gauge(model,small));
  const badge=el("div",levelText(model),"radar-level radar-"+model.level);box.append(badge);
- const details=accordion(t("詳細資料","Details"));details.append(el("p",t("排名位置：","Ranking position: ")+fmt(model.index)+" / 100","radar-rank-position"));box.append(details);return box;
+ const details=accordion(small?t("公告內文模型詳細資料","Body model details"):t("詳細資料","Details"));details.appendContent(el("p",t("排名位置：","Ranking position: ")+fmt(model.index)+" / 100","radar-rank-position"));return [box,details];
 }
 function driverPanel(model){
  const p=el("section",null,"radar-panel");p.append(el("h2",t("模型注意到的訊號","Signals identified by the model")));
@@ -95,10 +95,10 @@ function driverPanel(model){
  for(const d of drivers){const row=el("div",null,"radar-driver");const label=el("span",featureName(d.feature));if(Number.isFinite(d.value))label.append(el("small",t("特徵值：","Feature value: ")+fmt(d.value),"radar-driver-value"));row.append(label);const track=el("div",null,"radar-track"),bar=el("i");bar.style.width=100*d.push/max+"%";track.append(bar);row.append(track);p.append(row);}
  return p;
 }
-function accordion(title){const d=el("details",null,"radar-panel radar-collapse");d.append(el("summary",title));return d;}
+function accordion(title){const d=el("details",null,"radar-panel radar-collapse ft-accordion");d.append(el("summary",title));const body=el("div",null,"ft-accordion-body");d.append(body);d.appendContent=(...nodes)=>body.append(...nodes);return d;}
 function cardPanel(){
  const d=accordion(t("預警等級如何判定？","How is this warning index calculated?"));
- d.append(el("p",t("預警等級依研究驗證分數的相對位置判定，供查核參考。","Warning levels are based on relative validation scores and support further review.")),el("div",null,"radar-card-info"));
+ d.appendContent(el("p",t("預警等級依研究驗證分數的相對位置判定，供查核參考。","Warning levels are based on relative validation scores and support further review.")),el("div",null,"radar-card-info"));
  return d;
 }
 function renderCard(root,card){
@@ -118,12 +118,12 @@ function renderCard(root,card){
 let generation=0,controller=null,lastData=null,lastTicker="",lastName="",card=null,selected="",root,mode="prospective";
 function sourcePanel(row){
  const d=accordion(t("資料來源與擷取紀錄","Sources and collection records"));
- d.append(el("p",t("公開資訊觀測站重大訊息｜觀察截止：","MOPS disclosures | cutoff: ")+row.cutoff.slice(0,10)));
- if(Number.isInteger(row.n_events))d.append(el("p",t("重大訊息資料筆數：","Disclosure records: ")+row.n_events));
- const a=el("a","公開資訊觀測站 MOPS ↗");a.href="https://mops.twse.com.tw/";a.target="_blank";a.rel="noopener noreferrer";d.append(a);
+ d.appendContent(el("p",t("公開資訊觀測站重大訊息｜觀察截止：","MOPS disclosures | cutoff: ")+row.cutoff.slice(0,10)));
+ if(Number.isInteger(row.n_events))d.appendContent(el("p",t("重大訊息資料筆數：","Disclosure records: ")+row.n_events));
+ const a=el("a","公開資訊觀測站 MOPS ↗");a.href="https://mops.twse.com.tw/";a.target="_blank";a.rel="noopener noreferrer";d.appendContent(a);
  // The specified export has no article-level evidence. Only display exact records if provided.
  const records=Array.isArray(row.evidence)?row.evidence.filter(e=>{const at=e.published_at||e.published_date;return typeof at==="string"&&Number.isFinite(Date.parse(at))&&Date.parse(at)<=Date.parse(row.cutoff);}):[];
- if(records.length){const e=accordion(t("顯示最近 "+records.length+" 筆，共 "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" 筆","Showing "+records.length+" of "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" disclosures"));const list=el("div",null,"radar-source-list");for(const r of records){try{const u=new URL(r.source_url);if(u.protocol!=="https:"||u.username||u.password)continue;const link=el("a",t("MOPS 公告列表","MOPS disclosure list"));link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";const item=el("div",null,"radar-source");item.append(el("small",r.published_at||r.published_date||""),el("span",r.title||u.hostname),link);list.append(item);}catch(_){} }e.append(list);d.append(e);}
+ if(records.length){const e=accordion(t("顯示最近 "+records.length+" 筆，共 "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" 筆","Showing "+records.length+" of "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" disclosures"));const list=el("div",null,"radar-source-list");for(const r of records){try{const u=new URL(r.source_url);if(u.protocol!=="https:"||u.username||u.password)continue;const link=el("a",t("MOPS 公告列表","MOPS disclosure list"));link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";const item=el("div",null,"radar-source");item.append(el("small",r.published_at||r.published_date||""),el("span",r.title||u.hostname),link);list.append(item);}catch(_){} }e.appendContent(list);d.appendContent(e);}
  return d;
 }
 function render(row){
@@ -132,7 +132,7 @@ function render(row){
  const input=document.getElementById("ft-radar-company");if(input)input.value=lastTicker+(name&&name!==lastTicker?" "+name:"");
  const meta=el("div",null,"radar-meta");meta.append(el("strong",[lastTicker,name&&name!==lastTicker?name:"",row.target_quarter].filter(Boolean).join(" · ")),el("span",t("資訊截止日：","Information cutoff: ")+row.cutoff.slice(0,10)+" "+t("（該季開始前）","(before quarter start)")));root.append(meta);
  const scope=el("p",mode==="prospective"?(row.preliminary?t("截至 "+row.as_of+" 的初步預警","Preliminary warning as of "+row.as_of):t("截至 "+row.as_of+" 的預警","Warning as of "+row.as_of)):t("資料範圍：研究樣本歷史回測","Scope: historical research backtest"),"radar-provisional");root.append(scope);
- if(canShow(row,mode)){root.append(modelPanel(row.headline),driverPanel(row.headline));if(row.content)root.append(modelPanel(row.content,true));}
+ if(canShow(row,mode)){root.append(...modelPanel(row.headline),driverPanel(row.headline));if(row.content)root.append(...modelPanel(row.content,true));}
  else root.append(el("p",rowStatus(row,mode),"radar-state"));
  root.append(sourcePanel(row),cardPanel());
  if(card)renderCard(root,card);
