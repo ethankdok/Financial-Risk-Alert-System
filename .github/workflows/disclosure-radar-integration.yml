@@ -1,0 +1,30 @@
+name: Disclosure radar integration validation
+on:
+  push:
+    branches: [feature/fintrust-disclosure-radar-rebased-20261210]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare portable local test dependencies and source
+        run: |
+          mkdir -p local-test-bundle/wheels
+          pip download --only-binary=:all: --no-deps --dest local-test-bundle/wheels "Flask>=3.1,<4" "Werkzeug>=3.1,<4" "blinker>=1.9,<2"
+          git archive HEAD -- financial-risk-forecast.html ft-disclosure-radar.js ft-disclosure-radar.css ft-site.js ft-site.css ft-i18n.js ft-company-search.js member-auth.js member.html ft-member-radar.js ft-member-risk.css member-settings.html research_routes.py fintrust_client.py fintrust_backend/app/routers/risk_ranking.py fintrust_backend/scripts/export_model.py fintrust_backend/app/main.py | tar -xf - -C local-test-bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-radar-test-bundle
+          path: local-test-bundle/
+          retention-days: 1
+      - run: pip install Flask playwright fastapi httpx
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest discover -s tests -p 'test_risk_proxy.py' -v
+      - run: node --check ft-disclosure-radar.js && node --check ft-member-radar.js && node tests/ft_frontend_route_smoke.cjs
+      - run: python tests/disclosure_radar_browser.py
