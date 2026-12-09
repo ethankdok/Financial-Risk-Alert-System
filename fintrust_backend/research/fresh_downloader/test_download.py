@@ -95,3 +95,15 @@ class TestFetchDetails(unittest.TestCase):
    self.assertEqual(len(fd.pick(cohort,root,0,False,2)),3)
    self.assertEqual(len(fd.choose_controls(cohort,root,0)),len(cohort))
 
+ def test_window_days_and_risk_title_only(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);(root/'events'/'2330').mkdir(parents=True)
+   def row(title,date,seq):
+    return dict(title=title,raw_row=f"seq_no.value='{seq}';spoke_time.value='100000';spoke_date.value='{date}';co_id.value='2330';TYPEK.value='sii';")
+   rows=[row('公告本公司為子公司背書保證','20200301',1),row('董事會決議事項','20200302',2),row('公告本公司為子公司背書保證','20190101',3)]
+   (root/'events'/'2330'/'2020.json').write_text(json.dumps(rows,ensure_ascii=False),encoding='utf-8')
+   cohort=[{'ticker':'2330','target_quarter':'2020Q4'}]
+   self.assertEqual(len(fd.pick(cohort,root,0,False)),3)
+   self.assertEqual(len(fd.pick(cohort,root,0,False,0,365)),2)
+   self.assertEqual(len(fd.pick(cohort,root,0,False,0,365,True)),1)
+

@@ -18,7 +18,7 @@ from bs4 import BeautifulSoup
 from download_fresh import Client, MOPS, qstart, read_csv, dump, sha, clean, soup_of, CASES
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # fintrust_backend, for scripts.body_features
-from scripts.body_features import classify
+from scripts.body_features import classify, RISK
 
 ONCLICK = {k: re.compile(k + r"\.value='([^']*)'") for k in ("seq_no", "spoke_time", "spoke_date", "co_id", "TYPEK")}
 BUSY = ("access denied", "captcha", "查詢過於頻繁", "拒絕存取", "系統忙碌", "請稍後再試", "the page cannot be accessed")
@@ -63,10 +63,14 @@ def fetch_order(code):
     return (0 if code in CASES else 1, hashlib.md5(code.encode()).hexdigest())
 
 
-def sample_rows(s, root, skip_routine=False):
-    """Listing rows (date+time, identity) of one sample inside its 24-month pre-cutoff window, newest first."""
+WINDOW_DAYS = round(24 * 30.4)
+
+
+def sample_rows(s, root, skip_routine=False, window_days=WINDOW_DAYS, risk_only=False):
+    """Listing rows (date+time, identity) of one sample inside its pre-cutoff window, newest first.
+    risk_only keeps only rows whose 主旨 already names a risk topic (generic headlines such as 董事會決議事項 are dropped)."""
     cutoff = qstart(s["target_quarter"]) - timedelta(days=1)
-    lo = cutoff - timedelta(days=round(24 * 30.4))
+    lo = cutoff - timedelta(days=window_days)
     rows = []
     for f in sorted((root / "events" / s["ticker"]).glob("*.json")):
         for r in json.loads(f.read_text(encoding="utf-8")):
@@ -77,11 +81,13 @@ def sample_rows(s, root, skip_routine=False):
             if lo.isoformat() <= d <= cutoff.isoformat():
                 if skip_routine and classify(r.get("title", ""), "")[1]:
                     continue
+                if risk_only and not any(k in RISK for k in classify(r.get("title", ""), "")[0]):
+                    continue
                 rows.append((d + ident["spoke_time"], ident))
     return sorted(rows, key=lambda x: x[0], reverse=True)
 
 
-def choose_controls(cohort, root, k, skip_routine=False):
+def choose_controls(cohort, root, k, skip_routine=False, window_days=WINDOW_DAYS, risk_only=False):
     """Matched subset: every case + the first k controls of its industry in fetch_order (a fixed pseudo-random order
     by ticker hash, so the choice is reproducible and independent of the label). Controls with no usable listing rows
     (no MOPS record / not a public issuer / no events in the window) do not take a slot. k=0 keeps everyone."""
@@ -92,21 +98,21 @@ def choose_controls(cohort, root, k, skip_routine=False):
     taken = {i: 0 for i in industries}
     for s in sorted((s for s in cohort if s not in keep), key=lambda s: fetch_order(s["ticker"])):
         i = s.get("industry")
-        if i in taken and taken[i] < k and sample_rows(s, root, skip_routine):
+        if i in taken and taken[i] < k and sample_rows(s, root, skip_routine, window_days, risk_only):
             keep.append(s)
             taken[i] += 1
     return keep
 
 
-def pick(cohort, root, per_sample, skip_routine=False, controls_per_case=0):
+def pick(cohort, root, per_sample, skip_routine=False, controls_per_case=0, window_days=WINDOW_DAYS, risk_only=False):
     """Same rule for every sample: the latest in-window listing rows on/before cutoff (per_sample=0: all of them).
     With skip_routine, rows whose 主旨 is a routine template (shareholder-meeting notice, monthly liquidity template,
     investor call, dividend resolution, committee roster) are left out; generic headlines are always kept.
     With controls_per_case=k, only the cases and k controls per case industry are kept (see choose_controls).
     Dedup across samples."""
     want = {}
-    for s in choose_controls(cohort, root, controls_per_case, skip_routine):
-        for _, ident in sample_rows(s, root, skip_routine)[: (per_sample or None)]:
+    for s in choose_controls(cohort, root, controls_per_case, skip_routine, window_days, risk_only):
+        for _, ident in sample_rows(s, root, skip_routine, window_days, risk_only)[: (per_sample or None)]:
             want[(ident["co_id"], ident["spoke_date"], ident["spoke_time"], ident["seq_no"])] = ident
     return want
 
@@ -144,10 +150,12 @@ def main():
     a.add_argument("--non-routine", action="store_true", help="skip routine-template announcements (see body_features.ROUTINE)")
     a.add_argument("--controls-per-case", type=int, default=0, metavar="K",
                    help="keep only the cases and K same-industry controls per case (fixed hash order); 0 = all controls")
+    a.add_argument("--window-days", type=int, default=WINDOW_DAYS, help="days before the cutoff to fetch (body features use at most 365)")
+    a.add_argument("--risk-title-only", action="store_true", help="only rows whose 主旨 names a risk topic; generic headlines are skipped")
     a.add_argument("--max-jobs", type=int, default=0)
     a.add_argument("--delay", type=float, default=2)
     x = a.parse_args()
-    if x.delay < 1 or x.per_sample < 0 or x.max_jobs < 0 or x.controls_per_case < 0:
+    if x.delay < 1 or x.per_sample < 0 or x.max_jobs < 0 or x.controls_per_case < 0 or x.window_days < 1:
         a.error("invalid bounds")
     root = Path(x.out)
     c = Client(root, x.delay)
@@ -155,7 +163,7 @@ def main():
         if x.probe:
             probe(c, root, x.probe)
             return
-        want = pick(read_csv(root / "cohort.csv"), root, x.per_sample, x.non_routine, x.controls_per_case)
+        want = pick(read_csv(root / "cohort.csv"), root, x.per_sample, x.non_routine, x.controls_per_case, x.window_days, x.risk_title_only)
         print("detail pages planned", len(want), flush=True)
         n = 0
         for (code, d, t, seq), ident in sorted(sorted(want.items(), key=lambda kv: (kv[0][1] + kv[0][2], kv[0][3]), reverse=True),
