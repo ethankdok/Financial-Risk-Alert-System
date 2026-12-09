@@ -1,6 +1,9 @@
 (function(){
 "use strict";
 const t=(a,b)=>window.FTLocale?.language?.()==="en"?b:a;
+// 3191: company registration changed on 2023-07-17. Use the name at the start of the target quarter.
+const periodName=(ticker,quarter,name)=>String(ticker)==="3191"&&/^20\d{2}Q[1-4]$/.test(quarter)?(quarter<="2023Q3"?"和進":"雲嘉南"):name;
+window.FTForecastCompanyName=periodName;
 document.addEventListener("DOMContentLoaded",()=>{
  const form=document.getElementById("ft-forecast-form");if(!form)return;
  const input=document.getElementById("ft-forecast-company"),period=document.getElementById("ft-forecast-period"),list=document.getElementById("ft-forecast-suggestions");
@@ -12,15 +15,16 @@ document.addEventListener("DOMContentLoaded",()=>{
   period.append(opt);
  }
  const requested=query.get("period");if([...period.options].some(o=>o.value===requested))period.value=requested;
- const record=()=>{const raw=input.value.trim();const code=raw.match(/^(\d{4,6})(?:\s|$)/)?.[1];return code?(window.FTCompanies?.get(code)||{ticker:code,name:code}):window.FTCompanies?.findInText?.(raw);};
+ const record=()=>{const raw=input.value.trim();const code=raw.match(/^(\d{4,6})(?:\s|$)/)?.[1]||(/^(和進|和進電子|和進電子股份有限公司|雲嘉南|雲嘉南科技|雲嘉南科技股份有限公司|雲科)$/.test(raw)?"3191":null);return code?(window.FTCompanies?.get(code)||{ticker:code,name:code}):window.FTCompanies?.findInText?.(raw);};
+ const displayRecord=r=>{const name=periodName(r.ticker,period.value,r.name);input.value=r.ticker+(name&&name!==r.ticker?" "+name:"");return name;};
  const reset=()=>window.FTNewsRF7?.pending(record()?.ticker||"",period.value);
- window.FTCompanies?.attachAutocomplete({input,list,choose:r=>{input.value=r.ticker+" "+r.name;reset();}});
- input.addEventListener("input",reset);period.addEventListener("change",reset);
+ window.FTCompanies?.attachAutocomplete({input,list,choose:r=>{displayRecord(r);reset();}});
+ input.addEventListener("input",reset);period.addEventListener("change",()=>{const r=record();if(r)displayRecord(r);reset();});
  form.addEventListener("submit",e=>{
   e.preventDefault();const r=record();if(!r){input.setCustomValidity(t("請選擇公司或輸入正確代號","Select a company or enter a valid ticker"));input.reportValidity();input.setCustomValidity("");return;}
-  window.FTCompanies?.addRecent(r);input.value=r.ticker+(r.name&&r.name!==r.ticker?" "+r.name:"");
+  window.FTCompanies?.addRecent(r);const name=displayRecord(r);
   const url=new URL(location.href);url.searchParams.set("ticker",r.ticker);url.searchParams.set("period",period.value);history.replaceState(null,"",url);
-  window.FTNewsRF7?.load(r.ticker,period.value,r.name);
+  window.FTNewsRF7?.load(r.ticker,period.value,name);
  });
  const follow=document.getElementById("ft-forecast-follow"),feedback=document.getElementById("ft-forecast-follow-status");
  follow?.addEventListener("click",async()=>{
