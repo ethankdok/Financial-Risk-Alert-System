@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>財報風險預警｜FinTrust</title>
+<link rel="stylesheet" href="ft-site.css"><link rel="stylesheet" href="ft-news-rf7.css">
+<script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-site.js"></script><script defer src="ft-news-rf7.js"></script><script defer src="ft-risk-forecast.js"></script><script defer src="ft-section-nav.js"></script>
+</head><body class="ft-app" data-ft-page="forecast"><header id="ft-header"></header>
+<main class="ft-wrap ft-report-page ft-section-layout"><aside class="ft-section-sidebar"><nav id="ft-section-nav" aria-label="頁面目錄"><span class="ft-section-nav-title" data-ft-en="Contents">本頁目錄</span><div id="ft-section-links"></div></nav></aside>
+<div id="ft-section-content" class="ft-section-content">
+<div class="ft-page-title"><h1 data-i18n="nav.futureRisk">財報風險預警</h1><p data-ft-en="Assess the risk of future financial misstatement using financial news and material disclosures available before the target quarter.">透過預測時點以前的財經新聞與重大訊息，評估未來財報可能出現不實的風險。</p></div>
+<form id="ft-forecast-form" class="ft-report-toolbar rf7-controls" data-ft-section="公司與預測期間" data-ft-section-en="Company and forecast period">
+<div class="ft-field ft-company-field"><label for="ft-forecast-company" data-i18n="audit.search">搜尋公司</label><div class="ft-company-input-wrap"><input id="ft-forecast-company" class="ft-input" type="search" autocomplete="off" required data-i18n-placeholder="audit.companyPlaceholder" placeholder="輸入股票代碼或公司名稱"><div id="ft-forecast-suggestions" class="ft-search-list" role="listbox" hidden></div></div></div>
+<div class="ft-field"><label for="ft-forecast-period" data-ft-en="Target quarter">預測目標季度</label><select id="ft-forecast-period" class="ft-select"></select></div>
+<button id="ft-forecast-run" class="ft-btn ft-btn-primary" type="submit" data-ft-en="Assess future risk">執行風險預警</button>
+</form>
+<section id="ft-news-rf7" class="ft-panel rf7-overview" aria-live="polite" data-ft-section="未來財報風險總覽" data-ft-section-en="Future financial risk overview"></section>
+<section class="ft-panel rf7-workflow" data-ft-section="預警方式" data-ft-section-en="Forecast methodology" id="ft-forecast-method">
+<h2 data-ft-en="How the forecast works">預警方式</h2>
+<div class="rf7-steps"><div><strong data-ft-en="01 · Financial news and disclosures">01 · 財經新聞與重大訊息</strong><small data-ft-en="Only information available before the forecast cutoff">僅納入預測截止日前已公開的資料</small></div><div><strong data-ft-en="02 · Seven textual features">02 · 七項文字風險特徵</strong><small data-ft-en="Sentiment, uncertainty, legal language and event frequency">情緒、不確定性、法律語氣與事件頻率</small></div><div><strong data-ft-en="03 · Random Forest">03 · Random Forest</strong><small data-ft-en="Future misstatement risk score and individual signal attribution">未來財報不實風險分數與個別訊號解釋</small></div></div>
+<p class="rf7-note" data-ft-en="This model does not examine the target financial statement itself. To assess an already published statement, use Company Health.">此模型不使用目標季度的財報內容。若要檢視已公布財報，請使用企業健檢。</p><a class="ft-inline-link" href="financial-audit.html" data-ft-en="Go to Company Health">前往企業健檢</a>
+</section>
+</div></main><footer class="ft-footer ft-minimal-footer"><div class="ft-wrap">© Mind the GAAP</div></footer></body></html>
