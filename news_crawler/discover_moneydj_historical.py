@@ -165,7 +165,7 @@ def main():
         save(args.out/"moneydj_candidates.csv",OUTPUT,candidates)
         save(args.out/"moneydj_search_audit.csv",AUDIT,audits)
         print(f"{i}/{len(rows)} {code} {alias} {status} hits={len(hits)}",flush=True)
-        if status=="ROBOTS_DISALLOWED_OR_UNKNOWN":break
+        if status in ("ROBOTS_DISALLOWED_OR_UNKNOWN","ACCESS_RESTRICTED"):break
     crawl=[]
     for x in candidates:
         date=d(x["published_date"])
