@@ -15,6 +15,7 @@ function featureName(key){
  const bd={n_amounts:"提到的金額筆數",amount_log10_max:"提到的最大金額",counterparties:"交易對象數",pct_max:"提到的最大百分比",related_flag:"涉及關係人的公告",cat_related_party:"涉及關係人的公告"};
  return (body?bd[kind]:common[kind])?p+(body?bd[kind]:common[kind]):key;
 }
+const companyName=(ticker,period,name)=>ticker==="3191"&&/^20\d{2}Q[1-4]$/.test(period)?(period<="2023Q3"?"和進":"雲嘉南"):name;
 const fmt=v=>Number.isInteger(v)?String(v):String(Number(v.toFixed(2)));
 const validModel=m=>m&&Number.isFinite(m.index)&&m.index>=0&&m.index<=100&&Object.hasOwn(levels,m.level)&&m.level===(m.index>=95?"high":m.index>=80?"elevated":m.index>=50?"medium":"low");
 function normalizeScores(data,ticker){
@@ -93,13 +94,15 @@ function sourcePanel(row){
  d.append(el("p",t("公開資訊觀測站重大訊息｜觀察截止：","MOPS disclosures | cutoff: ")+row.cutoff.slice(0,10)));
  const a=el("a","公開資訊觀測站 MOPS ↗");a.href="https://mops.twse.com.tw/";a.target="_blank";a.rel="noopener noreferrer";d.append(a);
  // The specified export has no article-level evidence. Only display exact records if provided.
- const records=Array.isArray(row.evidence)?row.evidence:[];
+ const records=Array.isArray(row.evidence)?row.evidence.filter(e=>typeof e.published_date==="string"&&e.published_date.slice(0,10)<=row.cutoff.slice(0,10)):[];
  if(records.length){const e=accordion(t("新聞與重大訊息證據","News and disclosure evidence"));for(const r of records){try{const u=new URL(r.source_url);if(u.protocol!=="https:"||u.username||u.password)continue;const link=el("a",r.title||u.hostname);link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";const item=el("div",null,"radar-source");item.append(el("small",r.published_date||""),link);e.append(item);}catch(_){} }d.append(e);}
  return d;
 }
 function render(row){
  if(!root)return;root.replaceChildren();
- const meta=el("div",null,"radar-meta");meta.append(el("strong",[lastTicker,lastName&&lastName!==lastTicker?lastName:"",row.target_quarter].filter(Boolean).join(" · ")),el("span",t("資訊截止日：","Information cutoff: ")+row.cutoff.slice(0,10)+" "+t("（該季開始前）","(before quarter start)")));root.append(meta);
+ const name=companyName(lastTicker,row.target_quarter,lastData?.company_name||lastName);
+ const input=document.getElementById("ft-radar-company");if(input)input.value=lastTicker+(name&&name!==lastTicker?" "+name:"");
+ const meta=el("div",null,"radar-meta");meta.append(el("strong",[lastTicker,name&&name!==lastTicker?name:"",row.target_quarter].filter(Boolean).join(" · ")),el("span",t("資訊截止日：","Information cutoff: ")+row.cutoff.slice(0,10)+" "+t("（該季開始前）","(before quarter start)")));root.append(meta);
  const scope=el("p",t("資料範圍：研究樣本歷史回測（以各季財報公布前已公開的資訊計算）","Scope: historical research backtests using pre-quarter public information"),"radar-scope");root.append(scope);
  root.append(modelPanel(row.headline),driverPanel(row.headline));
  if(row.content)root.append(modelPanel(row.content,true));
@@ -139,6 +142,6 @@ function init(){
  const code=params.get("ticker");if(/^\d{4,6}$/.test(code||"")){const r=window.FTCompanies?.get(code);input.value=code+(r?.name?" "+r.name:"");load(code,params.get("period"),r?.name||code);}else status(t("輸入股票代號，查看各季度財報公布前的預警指數","Enter a stock ticker to see pre-quarter warning indices"));
  document.addEventListener("ft:languagechange",()=>{if(lastData)updateQuarter(selected);});
 }
-window.FTDisclosureRadar={company,normalizeScores,validModel,featureName,gauge,levels,fmt};
+window.FTDisclosureRadar={company,normalizeScores,validModel,featureName,gauge,levels,fmt,companyName};
 document.addEventListener("DOMContentLoaded",init);
 })();
