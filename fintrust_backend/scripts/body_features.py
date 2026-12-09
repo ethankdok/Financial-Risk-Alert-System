@@ -119,8 +119,9 @@ def tone(body):
                 unc=t.hits(body, t.UNCERTAINTY) * per100, lit=t.hits(body, t.LITIGIOUS) * per100)
 
 
-def _doc(e):
-    title, body = split_body(e.get("text") or "")
+def _doc(e, body=None):
+    if body is None:
+        body = split_body(_body_text(e))[1]
     raw = f"{t.normalized(e['title'])} {body}"
     return re.sub(r"\d+", "0", raw)
 
@@ -164,23 +165,60 @@ def _empty():
         cols[f"bd_drift_cos_{r}"] = np.nan
         cols[f"bd_drift_jsd_{r}"] = np.nan
     cols["bd_nonroutine_burst_90"] = np.nan
+    cols["bd_n_bodies"] = 0
     return cols
+
+
+MIN_BODY_CHARS = 60
+
+
+def _body_text(e):
+    """Body kept separately (e['body_text']) so the headline pipeline never sees it; falls back to e['text']."""
+    return e.get("body_text") if e.get("body_text") is not None else (e.get("text") or "")
+
+
+def select_bodies(events, cutoff, cap, days=365, risk_title_only=True, min_chars=MIN_BODY_CHARS):
+    """ids of the events whose body may be used: the SAME rule for every company, so cases never get more text.
+    Within `days` before the cutoff, only bodies of at least `min_chars` characters (shorter ones are template stubs),
+    only titles that name a risk topic (what fetch_details --risk-title-only downloaded), identical bodies published the
+    same day counted once, newest `cap` first."""
+    cut = cutoff.astimezone(t.TZ)
+    seen, keep = set(), []
+    for e in sorted(events, key=lambda e: t.timestamp(e), reverse=True):
+        ts = t.timestamp(e)
+        body = _body_text(e)
+        if ts > cut or ts <= cut - timedelta(days=days) or len(body) < min_chars:
+            continue
+        if risk_title_only and not any(k in RISK for k in classify(e["title"], "")[0]):
+            continue
+        key = (ts.date(), re.sub(r"\s+", "", body))
+        if key in seen:
+            continue
+        seen.add(key)
+        keep.append(e["id"] if "id" in e else id(e))
+        if cap and len(keep) >= cap:
+            break
+    return set(keep)
 
 
 def body_columns():
     return list(_empty())
 
 
-def body_asof(events, cutoff):
-    """Features from `events` (already limited to published_at <= cutoff by the caller's window)."""
+def body_asof(events, cutoff, cap=None, risk_title_only=True):
+    """Features from `events` (already limited to published_at <= cutoff by the caller's window).
+    cap=None uses every body present; cap=N applies select_bodies (same rule for every company)."""
     out = _empty()
     cut = cutoff.astimezone(t.TZ)
+    usable = select_bodies(events, cutoff, cap, risk_title_only=risk_title_only) if cap else None
+    out["bd_n_bodies"] = len(usable) if usable is not None else sum(bool(_body_text(e)) for e in events)
     info = []
     for e in events:
         ts = t.timestamp(e)
         if ts > cut:
             continue
-        _, body = split_body(e.get("text") or "")
+        raw = _body_text(e) if usable is None or e.get("id", id(e)) in usable else ""
+        _, body = split_body(raw)
         topics, routine = classify(e["title"], body)
         info.append((ts, e, body, topics, routine))
     for d in (30, 90, 180, 365):
@@ -212,7 +250,7 @@ def body_asof(events, cutoff):
     for r in (90, 180):
         recent = [x for x in info if cut - timedelta(days=r) < x[0] <= cut]
         prior = [x for x in info if cut - timedelta(days=2 * r) < x[0] <= cut - timedelta(days=r)]
-        cos, jsd = cosine_jsd(" ".join(_doc(x[1]) for x in recent), " ".join(_doc(x[1]) for x in prior))
+        cos, jsd = cosine_jsd(" ".join(_doc(x[1], x[2]) for x in recent), " ".join(_doc(x[1], x[2]) for x in prior))
         out[f"bd_drift_cos_{r}"], out[f"bd_drift_jsd_{r}"] = cos, jsd
     n90, n365 = out["bd_w90_nonroutine"], out["bd_w365_nonroutine"]
     out["bd_nonroutine_burst_90"] = n90 / ((n365 - n90) / 3.0 + 0.5)  # last quarter vs the average of the 3 before it

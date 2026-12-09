@@ -82,8 +82,11 @@ def load_fresh(root: Path):
             j = json.loads(d.read_text(encoding="utf-8"))
             bodies[(j["spoke_date"], j["spoke_time"], j["seq_no"])] = j["text"]
         for r in json.loads(f.read_text(encoding="utf-8")):
-            events.setdefault(code, []).append(to_event("mops", code, r["title"], bodies.get(_detail_key(r.get("raw_row")), ""),
-                                                        r["published_at"], r.get("source_url", "")))
+            # Headline pipeline sees titles only; the body is kept aside (body_text) for the bd_* features, so a company
+            # with many fetched bodies cannot look different in the headline features.
+            ev = to_event("mops", code, r["title"], "", r["published_at"], r.get("source_url", ""))
+            ev["body_text"] = bodies.get(_detail_key(r.get("raw_row")), "")
+            events.setdefault(code, []).append(ev)
     status = {}
     db = root / "progress.sqlite3"
     if db.exists():
@@ -169,7 +172,7 @@ def financial_asof(rows, cutoff):
     return out
 
 
-def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None):
+def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None, body_cap=15):
     cutoff = quarter_cutoff(s["target_quarter"])
     every = window_events(events.get(s["ticker"], []), cutoff, months)
     ev = [e for e in every if e["source"] in sources]
@@ -190,7 +193,7 @@ def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None)
         row.update({f"w{days}_{k}": a[k] for k in t.FIELDS}, **{f"w{days}_n": len(w)})
         c = Counter(x for e in w for x in e["topics"])
         row.update({f"w{days}_topic_{k}": c[k] for k in TOPICS})
-    row.update(body_asof(ev, cutoff))
+    row.update(body_asof(ev, cutoff, body_cap))
     row.update(financial_asof(fin.get(s["ticker"], []), cutoff))
     if gdelt is not None:  # numeric tone only; never changes eligibility, which stays decided by MOPS coverage
         row.update(gdelt_asof(gdelt.get(s["ticker"], []), cutoff, months))
@@ -298,7 +301,7 @@ def fold_report(y, score, groups, seed=42, n_boot=1000, n_perm=1000):
                 note="CI resamples industry folds; with ~7 positives it is wide by construction.")
 
 
-def evaluate(rows, ev_by_sample, seed=42):
+def evaluate(rows, ev_by_sample, seed=42, include_body=False):
     """Leave-one-industry-out. Industry (not target quarter) is the group so a control company never sits in both
     train and test, and cases sharing an industry are held out together."""
     from sklearn.cluster import KMeans
@@ -332,10 +335,11 @@ def evaluate(rows, ev_by_sample, seed=42):
     act_cols = [c for c in use[0] if re.fullmatch(r"w\d+_n", c)]
     if act_cols:
         sets["activity_only"] = (mat(act_cols), False)
-    bd_all = [c for c in use[0] if c.startswith("bd_")]
+    bd_all = [c for c in use[0] if c.startswith("bd_")]  # bd_n_bodies is bookkeeping for the subset filter, kept as a column
+    bd_all = [c for c in bd_all if c != "bd_n_bodies"]
     bd_tax = [c for c in bd_all if re.search(r"_cat_|_nonroutine|burst", c) and re.search(r"w(90|365)_|burst", c)]
     bd_txt = [c for c in bd_all if c not in bd_tax]
-    if bd_all and np.isfinite(mat(bd_all)).any():
+    if include_body and bd_all and np.isfinite(mat(bd_all)).any():
         sets["body_event_types"] = (mat(bd_tax), False)
         sets["body_tone_amount_drift"] = (mat(bd_txt), False)
         sets["body_all"] = (mat(bd_all), False)
@@ -410,7 +414,7 @@ def write_csv(path, rows):
         w.writerows(rows)
 
 
-def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None):
+def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gdelt=None, body_cap=15, body_tickers=None):
     bad = set(sources) & SNAPSHOT_ONLY_SOURCES
     if bad or not set(sources) <= HISTORICAL_SOURCES | SNAPSHOT_ONLY_SOURCES:
         raise ValueError(f"sources {sorted(bad) or sorted(set(sources) - HISTORICAL_SOURCES)} cannot be used as training features: "
@@ -418,10 +422,16 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
     out.mkdir(parents=True, exist_ok=True)
     rows, evs, panel = [], {}, []
     for s in cohort:
-        row, ev = sample_row(s, events, fin, status, months, tuple(sources), gdelt)
+        row, ev = sample_row(s, events, fin, status, months, tuple(sources), gdelt, body_cap)
         rows.append(row)
         evs[(s["ticker"], s["target_quarter"])] = ev
         panel += monthly_panel(s, events, status, months, tuple(sources))
+    if body_tickers is None:
+        body_tickers = {r["ticker"] for r in rows if r.get("bd_n_bodies", 0) > 0}
+        body_src = "tickers with at least one usable body"
+    else:
+        body_src = "details_subset.json written by fetch_details.py"
+    sub_rows = [r for r in rows if r["ticker"] in body_tickers]
     docs, owners = [], []
     for k, ev in evs.items():
         for e in ev:
@@ -438,7 +448,12 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                   excluded_samples=[dict(ticker=r["ticker"], target_quarter=r["target_quarter"], y=r["y"],
                                          reason=r["coverage_blockers"] or "no events in window")
                                     for r in rows if not r["eligible"]][:200],
-                  clustering=cl, supervised=evaluate(rows, evs), training_ready=False,
+                  clustering=cl, supervised=evaluate(rows, evs),
+                  supervised_body_subset=evaluate(sub_rows, evs, include_body=True),
+                  body_subset=dict(rule=f"companies whose bodies were fetched ({body_src}); body features use at most {body_cap} bodies "
+                                       "per sample, 365 days, risk-named titles, >=60 chars, same-day duplicates once",
+                                   samples=len(sub_rows), positives=sum(r["y"] for r in sub_rows),
+                                   tickers=sorted({r["ticker"] for r in sub_rows})), training_ready=False,
                   caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
                            "Controls are provisional zeros; Y labels of controls are not verified.",
                            "Financial columns use statutory-deadline availability, not verified filed_at.",
@@ -446,6 +461,8 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                            "Body features (bd_*) use a body only where fetch_details.py has fetched it; bd_w*_body_share reports coverage."])
     sup = report["supervised"]
     write_csv(out / "predictions.csv", sup.pop("_predictions", []) if isinstance(sup, dict) else [])
+    subr = report["supervised_body_subset"]
+    write_csv(out / "predictions_body_subset.csv", subr.pop("_predictions", []) if isinstance(subr, dict) else [])
     import platform, sklearn, scipy, datetime as _dt
     (out / "run_config.json").write_text(json.dumps(dict(
         run_at=_dt.datetime.now().isoformat(timespec="seconds"), seed=42, months=months, sources=list(sources), gdelt=bool(gdelt),
@@ -469,6 +486,7 @@ def main():
     a.add_argument("--financials")
     a.add_argument("--out", default="data/mining")
     a.add_argument("--months", type=int, default=24)
+    a.add_argument("--body-cap", type=int, default=15, help="at most N bodies per sample (365 days, risk-named titles); same for every company")
     a.add_argument("--gdelt", action="store_true", help="add GDELT tone features from <fresh>/gdelt_news_candidates.jsonl (needs --fresh)")
     a.add_argument("--sources", help="comma list of event sources used as features (default: mops; curated for --curated)")
     x = a.parse_args()
@@ -477,7 +495,10 @@ def main():
     gd = load_gdelt(Path(x.fresh)) if (x.gdelt and x.fresh) else None
     if x.gdelt and not gd:
         raise SystemExit("--gdelt given but no usable <fresh>/gdelt_news_candidates.jsonl rows; run download_news.py --execute first")
-    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd), ensure_ascii=False, indent=2, default=float))
+    sub = Path(x.fresh) / "details_subset.json" if x.fresh else None
+    body_tickers = set(json.loads(sub.read_text(encoding="utf-8"))) if sub and sub.exists() else None
+    print(json.dumps(run(cohort, events, status, load_financials(x.financials), Path(x.out), x.months, sources, gd, x.body_cap, body_tickers),
+                     ensure_ascii=False, indent=2, default=float))
 
 
 if __name__ == "__main__":

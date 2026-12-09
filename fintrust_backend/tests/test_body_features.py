@@ -71,3 +71,30 @@ def test_body_asof_empty():
     cutoff = datetime.fromisoformat("2020-09-30T23:59:59+08:00")
     f = b.body_asof([], cutoff)
     assert f["bd_w90_nonroutine"] == 0 and np.isnan(f["bd_w90_tone_neg"])
+
+
+def _bev(i, title, date, body):
+    return {"id": f"e{i}", "title": title, "published_at": f"{date}T10:00:00+08:00", "body_text": body}
+
+
+def test_select_bodies_same_rule_for_everyone():
+    cutoff = datetime(2020, 9, 30, 23, 59, tzinfo=t.TZ)
+    long_body = GUARANTEE + " 補充說明" * 10
+    evs = [_bev(1, "公告本公司為子公司背書保證", "2020-09-01", long_body),
+           _bev(2, "公告本公司為子公司背書保證", "2020-09-01", long_body),        # same day, same body: once
+           _bev(3, "公告本公司為子公司背書保證", "2020-08-01", "短"),             # stub: dropped
+           _bev(4, "公告本公司董事會決議召開股東常會", "2020-07-01", long_body),   # routine title: not a risk title
+           _bev(5, "公告本公司資金貸與他人", "2020-06-01", long_body + "甲"),
+           _bev(6, "公告本公司資金貸與他人", "2020-05-01", long_body + "乙"),
+           _bev(7, "公告本公司資金貸與他人", "2019-06-01", long_body + "丙")]
+    assert b.select_bodies(evs, cutoff, cap=10) == {"e1", "e5", "e6"}  # e7 is older than 365 days
+    assert b.select_bodies(evs, cutoff, cap=2) == {"e1", "e5"}  # newest first
+    out = b.body_asof(evs, cutoff, cap=2)
+    assert out["bd_n_bodies"] == 2
+
+
+def test_body_text_is_read_from_body_text_field():
+    cutoff = datetime(2020, 9, 30, 23, 59, tzinfo=t.TZ)
+    ev = _bev(1, "公告本公司為子公司背書保證", "2020-09-01", GUARANTEE)
+    assert b.body_asof([ev], cutoff)["bd_n_bodies"] == 1
+

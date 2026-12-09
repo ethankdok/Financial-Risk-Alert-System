@@ -119,3 +119,15 @@ class TestFetchDetails(unittest.TestCase):
    cohort=[dict(ticker=c,target_quarter='2020Q4',industry='29',y=1 if c=='8084' else 0) for c in codes]
    self.assertIn(last,[s['ticker'] for s in fd.choose_controls(cohort,root,1)])
 
+ def test_industry_cap_overrides_default(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);codes=['8084','1111','2222','3333','4444','5555','6666']
+   for code in codes:
+    (root/'events'/code).mkdir(parents=True)
+    raw=f"seq_no.value='1';spoke_time.value='100000';spoke_date.value='20200301';co_id.value='{code}';TYPEK.value='sii';"
+    (root/'events'/code/'2020.json').write_text(json.dumps([dict(title='為子公司背書保證',raw_row=raw)],ensure_ascii=False),encoding='utf-8')
+   cohort=[dict(ticker=c,target_quarter='2020Q4',industry='22',y=1 if c=='8084' else 0) for c in codes]
+   self.assertEqual(len(fd.choose_controls(cohort,root,0,caps={'22':2})),3)      # case + 2
+   self.assertEqual(len(fd.choose_controls(cohort,root,2,caps={'22':0})),7)      # 0 = all controls of that industry
+   self.assertEqual(len(fd.choose_controls(cohort,root,2,caps={'28':1})),3)      # default k for other industries
+

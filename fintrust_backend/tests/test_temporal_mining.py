@@ -104,8 +104,9 @@ def test_load_fresh_attaches_detail_body_only_where_fetched(tmp_path):
     (tmp_path / "events" / "1806" / "2019.json").write_text(_json.dumps(rows, ensure_ascii=False), encoding="utf-8")
     (tmp_path / "details" / "1806" / "x.json").write_text(_json.dumps(dict(spoke_date="20190108", spoke_time="152843", seq_no="1", text="貸與金額一億元")), encoding="utf-8")
     _, events, _ = m.load_fresh(tmp_path)
-    by = {e["title"]: e["text"] for e in events["1806"]}
+    by = {e["title"]: e["body_text"] for e in events["1806"]}
     assert "貸與金額" in by["資金貸與"] and by["其他公告"] == ""
+    assert all(e["text"] == "" for e in events["1806"])  # headline pipeline never sees bodies
 
 
 def test_company_with_no_mops_history_is_excluded_with_a_reason_not_treated_as_quiet():

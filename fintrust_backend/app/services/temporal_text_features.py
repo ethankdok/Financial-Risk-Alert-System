@@ -52,7 +52,8 @@ def dedup(rows):
     unique={}
     for row in sorted(rows,key=lambda r:(timestamp(r),r.get("id",""))):
         key=row.get("event_key") or (row["source"] in OFFICIAL, timestamp(row).date(), headline(row))
-        if key not in unique or len(row.get("text") or "")>len(unique[key].get("text") or ""):
+        size=lambda r:len(r.get("text") or "")+len(r.get("body_text") or "")
+        if key not in unique or size(row)>size(unique[key]):
             unique[key]=row
     return list(unique.values())
 
