@@ -52,6 +52,8 @@ def quality(crawl,root):
                 score=max(-1,min(1,(2*total(pos)-2*total(neg)-total(weak))/3))
                 a["sentiment_score"]=round(score,6)
                 if abs(score)==1:flags.append("saturated_score")
+                if "新聞搜尋" in text[:200]:
+                    flags.append("site_search_navigation_present")
                 if len(text)<500:flags.append("short_text")
         a["quality_flags"]="|".join(flags)
         output.append(a)
