@@ -229,6 +229,36 @@ repair_backend(){
   smoke "${wi[1]}"
   printf 'STAGED; production unchanged.\nCandidate website: %s\nVerify browser operations before promote --browser-verified.\n' "${wi[1]}"
 }
+stage_web(){
+  # Web-only restage. Reuses the already staged and verified API candidate, so the API is not rebuilt.
+  # Needed because `stage` deploys the API with extra flags, after which the latest API template
+  # intentionally differs from the serving revision and a second `stage` would stop at preflight.
+  [[ -f "$STATE" ]] || die "No staged release state (restore the previous state file first)"
+  mapfile -t s < "$STATE"; [[ "${#s[@]}" == 10 ]] || die "Invalid release state"
+  clean_checkout
+  git merge-base --is-ancestor "${s[0]}" "$SHA" || die "Staged commit not an ancestor"
+  [[ -z "$(git diff --name-only "${s[0]}" "$SHA" -- fintrust_backend Dockerfile.fastapi data_shift.py deploy/cloudbuild-fastapi.yaml)" ]] || die "FastAPI source changed since staging; cannot reuse the API candidate"
+  [[ "$(service_url "$WEB")" == "$EXPECTED_WEB" && "$(service_url "$API")" == "${s[9]}" ]] || die "Service URLs changed"
+  [[ "$(serving "$WEB")" == "${s[1]}" && "$(serving "$API")" == "${s[2]}" ]] || die "Production traffic changed since staging"
+  assert_template_compatible "$WEB" "${s[1]}" FINTRUST_API_BASE_URL
+  health "${s[4]}"
+  offline; build_context
+  local stamp web_image web_tag wi
+  stamp="$(date -u +%y%m%d%H%M%S)"
+  web_image="$(image_base "${s[1]}"):ui-$stamp"
+  web_tag="ui-web-$stamp"
+  gc builds submit "$CTX" --config="$CTX/deploy/cloudbuild-flask.yaml" --substitutions="_IMAGE=$web_image"
+  rm -rf "$CTX"
+  gc run deploy "$WEB" --region="$REGION" --image="$web_image" --revision-suffix="ui-$stamp" --no-traffic --tag="$web_tag" --update-env-vars="FINTRUST_API_BASE_URL=${s[4]}"
+  mapfile -t wi < <(tag_info "$WEB" "$web_tag")
+  [[ "${#wi[@]}" == 2 ]] || die "Web candidate not found"
+  [[ "$(serving "$WEB")" == "${s[1]}" && "$(serving "$API")" == "${s[2]}" ]] || die "Serving revisions changed unexpectedly"
+  # Keep the rollback revisions and the API candidate; replace only the web candidate.
+  (umask 077; printf '%s\n' "$SHA" "${s[1]}" "${s[2]}" "${s[3]}" "${s[4]}" "${wi[0]}" "${wi[1]}" "$web_image" "$stamp" "${s[9]}" > "$STATE.tmp")
+  mv "$STATE.tmp" "$STATE"
+  smoke "${wi[1]}"
+  printf 'STAGED (web only, API candidate reused); production unchanged.\nCandidate website: %s\nVerify browser operations before promote --browser-verified.\n' "${wi[1]}"
+}
 stage_auth(){
   [[ -f "$STATE" ]] || die "No staged release state"
   mapfile -t s < "$STATE"; [[ "${#s[@]}" == 10 ]] || die "Invalid release state"
@@ -308,7 +338,8 @@ case "$MODE" in
   preflight) preflight ;;
   stage) stage ;;
   repair-backend) repair_backend ;;
+  stage-web) stage_web ;;
   stage-auth) stage_auth ;;
   promote) promote "$@" ;;
-  *) die "Usage: bash deploy/user_first_cloud_run_release.sh {preflight|stage|repair-backend|stage-auth|promote --browser-verified}" ;;
+  *) die "Usage: bash deploy/user_first_cloud_run_release.sh {preflight|stage|stage-web|repair-backend|stage-auth|promote --browser-verified}" ;;
 esac
