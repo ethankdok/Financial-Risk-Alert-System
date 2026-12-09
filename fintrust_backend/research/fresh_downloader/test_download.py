@@ -9,7 +9,14 @@ class Test(unittest.TestCase):
   with self.assertRaises(ValueError):mops_parse(b'<html>error</html>','8084',2021)
  def test_cohort(self):
   a=[{'ticker':'8084','industry':'29','market':'TPEx'},{'ticker':'8096','industry':'29','market':'TPEx'},{'ticker':'1234','industry':'01','market':'TWSE'}]
-  rows,unresolved=make_cohort(a,False);self.assertEqual({r['ticker'] for r in rows if r['target_quarter']=='2021Q4'},{'8084','8096'});self.assertEqual(len(unresolved),7)
+  rows,unresolved=make_cohort(a,False);self.assertEqual({r['ticker'] for r in rows if r['target_quarter']=='2021Q4'},{'8084','8096'});self.assertEqual(len(unresolved),6)
+  self.assertNotIn('4132',{u['ticker'] for u in unresolved})
+ def test_industry_override_for_emerging_case(self):
+  a=[{'ticker':'4128','industry':'22','market':'TPEx'},{'ticker':'1234','industry':'01','market':'TWSE'},{'ticker':'4129','industry':'22','market':'TWSE'}]
+  rows,_=make_cohort(a,False)
+  r4132=[r for r in rows if r['ticker']=='4132'];self.assertEqual(len(r4132),1);self.assertEqual(r4132[0]['y'],1)
+  self.assertEqual(r4132[0]['industry'],'22');self.assertEqual(r4132[0]['universe_status'],'case_industry_override')
+  ctl={r['ticker'] for r in rows if r['target_quarter']=='2020Q4' and r['industry']=='22'};self.assertEqual(ctl,{'4132','4128','4129'})
  def test_zip(self):
   b=io.BytesIO()
   with zipfile.ZipFile(b,'w') as z:z.writestr('tifrs-fr1-m1-ci-cr-8084-2021Q2.html','test');z.writestr('tifrs-fr1-m1-ci-ir-8084-2021Q2.html','wrong')

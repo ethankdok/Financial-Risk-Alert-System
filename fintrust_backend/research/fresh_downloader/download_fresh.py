@@ -19,6 +19,9 @@ class LegacyTLS(HTTPAdapter):
 
 TZ=timezone(timedelta(hours=8))
 CASES={'8084':'2021Q4','2358':'2022Q4','8927':'2022Q4','4132':'2020Q4','8935':'2020Q4','1806':'2020Q3','4950':'2021Q3','3191':'2019Q2'}
+# A case that is not in the TWSE/TPEx rosters (e.g. an emerging-board company) may get its industry from a documented
+# override; every row needs a public source. Controls are then the listed/OTC companies of that industry.
+INDUSTRY_OVERRIDES={'4132':dict(industry='22',market='Emerging',name='國鼎',source_url='https://goodinfo.tw/StockInfo/BasicInfo.asp?STOCK_ID=4132')}
 DIRECTORIES={'TWSE':'https://openapi.twse.com.tw/v1/opendata/t187ap03_L','TPEx':'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O'}
 MOPS='https://mopsov.twse.com.tw/mops/web/ajax_t05st01'
 # Endpoints verified live by the team's v3 fetcher.py (2026-12); the original draft used unverified paths.
@@ -108,13 +111,16 @@ def make_cohort(rows,historical,only_cases=False):
                 eligible=[]
         else:eligible=rows
         found=next((r for r in eligible if r['ticker']==case),None)
-        if not found or not found.get('industry'):
+        override=INDUSTRY_OVERRIDES.get(case) if (not found or not found.get('industry')) and eligible else None
+        if override:
+            found={'ticker':case,'name':override['name'],'alias':'','industry':override['industry'],'market':override['market'],'snapshot_date':'','source_url':override['source_url'],'tax_id':''}
+        elif not found or not found.get('industry'):
             unresolved.append({'ticker':case,'target':target,'reason':'case absent or historical roster incomplete'})
             # Still acquire case itself, but never guess its industry or controls.
             found={'ticker':case,'name':'','alias':'','industry':'','market':'','snapshot_date':'','source_url':'','tax_id':''}; eligible=[]
         for r in [found]+([] if only_cases else [r for r in eligible if r['industry']==found['industry'] and r['ticker'] not in CASES]):
             key=(r['ticker'],target)
-            samples[key]={**r,'target_quarter':target,'cutoff':cutoff.isoformat(),'y':1 if r['ticker']==case else 0,'label_status':'project_case' if r['ticker']==case else 'provisional_zero','universe_status':'historical_snapshot' if historical and eligible else 'current_directory_proxy' if eligible else 'unresolved_case_only'}
+            samples[key]={**r,'target_quarter':target,'cutoff':cutoff.isoformat(),'y':1 if r['ticker']==case else 0,'label_status':'project_case' if r['ticker']==case else 'provisional_zero','universe_status':'case_industry_override' if r['ticker']==case and override else 'historical_snapshot' if historical and eligible else 'current_directory_proxy' if eligible else 'unresolved_case_only'}
     return list(samples.values()),unresolved
 
 def soup_of(raw):
