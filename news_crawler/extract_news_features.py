@@ -111,12 +111,12 @@ def score_rows(crawl_path, text_root, review_path=None, cutoff=None):
             reason="after_cutoff"
         elif status != "TEXT_EXTRACTED_UNVERIFIED":
             reason="not_extracted"
-        elif row.get("published_date_conflict","").strip():
+        elif (row.get("date_conflict","") or row.get("published_date_conflict","")).strip():
             reason="published_date_conflict"
         elif review_path and not reviews.get((code,row.get("url","")),False):
             reason="not_manually_approved"
         else:
-            rel=row.get("saved_text_file","").strip()
+            rel=(row.get("text_file","") or row.get("saved_text_file","")).strip()
             root=Path(text_root).resolve()
             path=(root/rel).resolve()
             if not rel or not path.is_relative_to(root) or not path.is_file():
