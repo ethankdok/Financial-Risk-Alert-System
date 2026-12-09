@@ -19,7 +19,7 @@ const node=()=>document.getElementById("ft-news-rf7");
 let seq=0,last=null;
 function section(){
  const box=node();if(!box)return null;box.replaceChildren();
- const head=el("div",null,"rf7-head");head.append(el("h2",t("新聞風險總覽","News risk overview")),el("span",t("Random Forest · 7X","Random Forest · 7X"),"rf7-tag"));box.append(head);return box;
+ const head=el("div",null,"rf7-head");head.append(el("h2",t("新聞風險總覽","News risk overview")),el("span",t("Random Forest · 7X · 研究模型","Random Forest · 7X · Research model"),"rf7-tag"));box.append(head);return box;
 }
 function note(box,msg){box.append(el("p",msg,"rf7-note"));}
 function pending(ticker,period){seq++;last=null;const box=section();if(box)note(box,t("已選擇 "+ticker+" · "+(period||"—")+"，請執行分析或等待資料讀取。","Selected "+ticker+" · "+(period||"—")+". Run analysis or wait for data."));}
@@ -36,6 +36,7 @@ function render(data){
  const gauge=el("div",null,"rf7-gauge");gauge.style.setProperty("--rf7-angle",Math.max(0,Math.min(100,data.score))*1.8+"deg");
  const gaugeValue=el("div",null,"rf7-gauge-value");gaugeValue.append(el("strong",num(data.score)),el("span"," / 100"));gauge.append(gaugeValue);score.append(gauge);
  const scale=el("div",null,"rf7-scale");scale.append(el("span",t("0 較低訊號","0 Lower signal")),el("span",t("100 較高訊號","100 Higher signal")));score.append(scale);
+ score.append(el("p",t("未校準的風險代理分數，並非財報造假機率。","Uncalibrated risk proxy, not a probability of fraud."),"rf7-note"));
  score.append(el("p",t("訓練中位數基準：","Median-reference baseline: ")+num(data.baseline_score)+" · "+t("已觀測特徵：","Measured features: ")+data.observed_features+"/7","rf7-note"));
  peer.append(el("h3",t("同產業風險位置","Industry-relative risk")));
  const p=data.peer||{};
