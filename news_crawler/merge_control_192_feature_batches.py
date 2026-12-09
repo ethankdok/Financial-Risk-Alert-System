@@ -90,7 +90,7 @@ def combine(cohort,batches):
         qscore=defaultdict(list)
         for x in ev:qscore[x["source_quarter"]].append(float(x["sentiment_score"]))
         last=q(cutoff);previous=prevq(last)
-        change=statistics.mean(qscore[last])-statistics.mean(qscore[previous]) if qscore[last] and qscore[previous] else None
+        change=statistics.mean(qscore[last])-statistics.mean(qscore[previous]) if qscore.get(last) and qscore.get(previous) else None
         chars=sum(int(x["text_chars"]) for x in ev)
         risks={(x["source_date"],t) for x in ev for t in x["risk_types"].split("|") if t}
         xvals=[
