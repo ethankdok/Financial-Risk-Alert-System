@@ -47,6 +47,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from app.routers.news_rf7 import router as news_rf7_router
+app.include_router(news_rf7_router)
 app.include_router(financial_router)
 app.include_router(live_query_router)
 app.include_router(conference_pdfs_router)
