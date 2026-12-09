@@ -11,6 +11,9 @@ Run from fintrust_backend:
     # 2) score (also works without --fetch when the folder is already up to date)
     python -m scripts.score_quarter --fresh fintrust_live --models data/model_export --target 2027Q1 --tickers 2330 2317
 
+One company on demand (what a web request calls): score_company(ticker, target, fresh, models) returns the stored record when it
+is younger than max_age_hours, otherwise downloads the MOPS lists, scores, stores and returns it. `--live` does the same from the shell.
+
 Writes/updates <models>/forecast_scores.json (never risk_scores.json, which holds the historical back-test).
 Record fields: analysis_mode (prospective | historical_backtest), cutoff (ISO 8601, +08:00), generated_at, preliminary, seen_in_training,
 n_events, headline / content ({score, index, level, drivers}; null when the model cannot score the company), evidence (the
@@ -21,7 +24,7 @@ The index is a relative position among the validation sample, not a probability 
 """
 from __future__ import annotations
 
-import argparse, csv, datetime as dt, importlib.util, json, sys
+import argparse, csv, datetime as dt, importlib.util, json, os, re, sys, threading
 from pathlib import Path
 
 from scripts import export_model as em
@@ -65,7 +68,7 @@ def score_live(fresh: Path, export_dir: Path, tickers, target: str, as_of: dt.da
         raise ValueError("target must look like 2027Q1")
     if not (fresh / "cohort.csv").exists():  # load_fresh reads it; a live folder has no labels, only the companies asked for
         _write_cohort(fresh, tickers, target)
-    cohort, events, status = tm.load_fresh(fresh)
+    cohort, events, status = tm.load_fresh(fresh, set(tickers))
     fin = tm.load_financials(financials)
     models = load_models(export_dir)
     card = json.loads((export_dir / "model_card.json").read_text(encoding="utf-8"))
@@ -153,16 +156,71 @@ def _write_cohort(root: Path, tickers, target):
         w.writerows(dict(ticker=t, target_quarter=target, y=0, industry="") for t in tickers)
 
 
+_SAVE_LOCK = threading.Lock()   # read-modify-write of forecast_scores.json
+_FETCH_LOCK = threading.Lock()  # one MOPS download + scoring at a time: polite to MOPS and the downloader's sqlite file is single-writer
+
+
 def save(export_dir: Path, records, target: str):
     f = export_dir / "forecast_scores.json"
-    old = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else dict(scores=[])
-    keep = {(r["ticker"], r["target_quarter"]): r for r in old.get("scores", [])}
-    for r in records:
-        keep[(r["ticker"], r["target_quarter"])] = r
-    doc = dict(version=em.MODEL_VERSION, generated_at=dt.datetime.now().isoformat(timespec="seconds"), index_basis=NOTE,
-               scores=sorted(keep.values(), key=lambda r: (r["target_quarter"], r["ticker"])))
-    f.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    with _SAVE_LOCK:
+        old = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else dict(scores=[])
+        keep = {(r["ticker"], r["target_quarter"]): r for r in old.get("scores", [])}
+        for r in records:
+            keep[(r["ticker"], r["target_quarter"])] = r
+        doc = dict(version=em.MODEL_VERSION, generated_at=dt.datetime.now().isoformat(timespec="seconds"), index_basis=NOTE,
+                   scores=sorted(keep.values(), key=lambda r: (r["target_quarter"], r["ticker"])))
+        tmp = f.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, f)  # a reader never sees a half-written file
     return f
+
+
+class LiveScoreError(RuntimeError):
+    """MOPS could not be reached or the download failed. Nothing was stored, so a retry starts clean."""
+
+
+def stored_record(export_dir: Path, ticker: str, target: str, max_age_hours: float = 24.0, now=None):
+    """The stored forecast row of (ticker, target) when it was generated less than max_age_hours ago, else None."""
+    f = export_dir / "forecast_scores.json"
+    if not f.is_file():
+        return None
+    try:
+        rows = json.loads(f.read_text(encoding="utf-8")).get("scores", [])
+        row = next(r for r in rows if r.get("ticker") == ticker and r.get("target_quarter") == target)
+        made = dt.datetime.fromisoformat(row["generated_at"])
+    except (ValueError, KeyError, StopIteration, OSError):
+        return None
+    now = now or dt.datetime.now(tm.TZ)
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=tm.TZ)
+    return row if dt.timedelta(0) <= now - made < dt.timedelta(hours=max_age_hours) else None
+
+
+def score_company(ticker: str, target: str, fresh: Path, export_dir: Path, *, max_age_hours: float = 24.0, delay: float = 2.0,
+                  months: int = 24, on_stage=None, fetcher=None):
+    """One company, on demand. Returns (record, from_store). on_stage(name) is called with 'cached' | 'fetching' | 'scoring' |
+    'saving' so a caller can show real progress. The record is the same one the batch run writes; a stored record younger than
+    max_age_hours is returned as it is, nothing is downloaded or scored again."""
+    if not re.fullmatch(r"\d{4,6}", ticker or ""):
+        raise ValueError("ticker must be 4-6 digits")
+    if not TARGET.match(target):
+        raise ValueError("target must look like 2027Q1")
+    stage = on_stage or (lambda name: None)
+    with _FETCH_LOCK:
+        row = stored_record(export_dir, ticker, target, max_age_hours)  # looked up inside the lock: a request that waited reuses its result
+        if row is not None:
+            stage("cached")
+            return row, True
+        stage("fetching")
+        try:
+            (fetcher or fetch)(fresh, [ticker], target, months, delay)
+        except Exception as exc:
+            raise LiveScoreError(f"MOPS download failed for {ticker}: {exc}") from exc
+        stage("scoring")
+        rec, = score_live(fresh, export_dir, [ticker], target, dt.datetime.now(tm.TZ).date(), months)
+        stage("saving")
+        save(export_dir, [rec], target)
+        return rec, False
 
 
 def fetch(fresh: Path, tickers, target: str, months: int = 24, delay: float = 2.0):
@@ -191,6 +249,8 @@ def main():
     a.add_argument("--tickers", nargs="+", required=True)
     a.add_argument("--as-of", help="YYYY-MM-DD information cut-off, default today")
     a.add_argument("--fetch", action="store_true", help="download MOPS announcement lists first, then stop (run again without --fetch to score)")
+    a.add_argument("--live", action="store_true", help="per ticker: reuse a stored record younger than --max-age-hours, else download, score and store")
+    a.add_argument("--max-age-hours", type=float, default=24.0)
     a.add_argument("--delay", type=float, default=2.0)
     a.add_argument("--months", type=int, default=24)
     a.add_argument("--body-cap", type=int, default=15)
@@ -207,6 +267,13 @@ def main():
         res = parity_check(Path(x.fresh), Path(x.models), x.tickers[0], x.target, Path(x.check_features), x.months, x.body_cap)
         print(json.dumps(res, ensure_ascii=False, indent=1, default=str))
         sys.exit(0 if res["ok"] else 1)
+    if x.live:
+        for tk in x.tickers:
+            rec, stored = score_company(tk, x.target, Path(x.fresh), Path(x.models), max_age_hours=x.max_age_hours, delay=x.delay,
+                                        months=x.months, on_stage=lambda n, tk=tk: print(f"{tk} {n}", flush=True))
+            h = rec["headline"]
+            print(f"{tk} {x.target} ({'stored' if stored else 'new'}): " + (f"headline {h['index']} {h['level']}" if h else f"no score: {rec['reason']}"))
+        return
     if x.fetch:
         fetch(Path(x.fresh), x.tickers, x.target, x.months, x.delay)
         return
