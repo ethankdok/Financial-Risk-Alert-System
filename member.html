@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="ui-humanize.css">
   <script src="member-auth.js"></script><script src="ft-company-search.js"></script>
   <link rel="stylesheet" href="ft-site.css">
-  <script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
+  <link rel="stylesheet" href="ft-member-risk.css"><script defer src="ft-member-risk.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
 </head>
 <body class="ft-app ft-member-page ft-auth-checking" data-ft-page="member">
   <header id="ft-header"></header>
@@ -16,6 +16,15 @@
   <div class="container layout">
     
     <main class="member-grid">
+      <section class="content-card mw-panel">
+        <h2 data-ft-en="My risk watchlist">我的風險追蹤儀表板</h2>
+        <p class="mw-meta" data-ft-en="Monitor upcoming financial misstatement risk using the same forecast model. Scores are not calibrated probabilities.">集中查看追蹤公司未來財報不實風險，與財報風險預警使用同一模型。分數不等於造假機率。</p>
+        <div class="mw-kpis"><div><span data-ft-en="Following">追蹤公司</span><strong id="mw-total">—</strong></div><div><span data-ft-en="Scored">已有預警分數</span><strong id="mw-available">—</strong></div><div><span data-ft-en="Unavailable">尚無分數</span><strong id="mw-missing">—</strong></div></div>
+        <form class="watchlist-form" id="watchlistForm"><select class="form-control" name="ticker" id="watchlistTicker"><option value="">載入公司清單中…</option></select><button class="btn btn-primary" type="submit" data-i18n="member.follow">追蹤</button></form>
+        <div class="mw-toolbar"><label><span data-ft-en="Target quarter">預測季度</span><select id="mw-period" class="form-control"></select></label><label><span data-ft-en="Sort by">排序</span><select id="mw-sort" class="form-control"><option value="risk" data-ft-en="Risk score">風險分數</option><option value="ticker" data-ft-en="Ticker">公司代號</option></select></label><button id="mw-refresh" class="ft-btn" type="button" data-ft-en="Refresh scores">更新分數</button></div>
+        <p id="mw-status" class="mw-meta" role="status"></p><div class="mw-grid" id="watchlistItems"></div>
+      </section>
+
       <section class="content-card">
         <h2 data-i18n="member.profile">個人資料</h2>
         <form class="form-grid" id="profileForm">
@@ -25,17 +34,6 @@
           <div class="full"><button class="btn btn-secondary" type="submit" data-i18n="member.save">儲存修改</button></div>
         </form>
         <div id="ft-account-link" hidden><h3 data-ft-en="Sign-in methods">登入方式</h3><button class="btn btn-secondary" type="button" id="ft-link-google" data-ft-en="Link Google account" hidden>綁定 Google 帳號</button><form id="ft-link-password" hidden><label data-ft-en="Set a password (at least 8 characters)">設定登入密碼（至少 8 碼）</label><input class="form-control" name="password" type="password" autocomplete="new-password" minlength="8" required><button class="btn btn-secondary" type="submit" data-ft-en="Add email/password login">新增 Email／密碼登入</button></form><p id="memberAuthStatus" role="status" hidden></p><div id="memberLoginError" class="auth-error" role="alert" hidden></div></div>
-      </section>
-
-      <section class="content-card">
-        <div class="section-row"><div><h3 data-i18n="member.watchlist">追蹤公司</h3></div></div>
-        <form class="watchlist-form" id="watchlistForm">
-          <select class="form-control" name="ticker" id="watchlistTicker">
-            <option value="">載入公司清單中…</option>
-          </select>
-          <button class="btn btn-primary" type="submit" data-i18n="member.follow">追蹤</button>
-        </form>
-        <div class="watchlist-grid" id="watchlistItems"></div>
       </section>
 
       <section class="content-card">
@@ -93,13 +91,7 @@
     profile.email.readOnly=member.auth_provider==='firebase';
     await Promise.all([loadCompanyOptions(),loadWatchlist(),loadPreferences(),loadNotifications(),loadAnalysisHistory()]);
   }
-  async function loadWatchlist(){
-    const data=await MemberAuth.api('/api/member/watchlist');
-    const target=document.getElementById('watchlistItems');
-    target.innerHTML=(data.items||[]).map(item=>`<article class="watchlist-item"><div><strong>${MemberAuth.escapeHtml(item.ticker)} ${MemberAuth.escapeHtml(item.company_name||companyNames[item.ticker]||'')}</strong><span>${Number(item.alert_enabled)?'提醒開啟':'提醒關閉'}</span></div><div><button class="mini-btn" data-toggle="${MemberAuth.escapeHtml(item.ticker)}">${Number(item.alert_enabled)?'關閉提醒':'開啟提醒'}</button><button class="mini-btn danger" data-remove="${MemberAuth.escapeHtml(item.ticker)}">取消追蹤</button></div></article>`).join('')||'<p class="muted-text">尚未追蹤公司。</p>';
-    target.querySelectorAll('[data-toggle]').forEach(btn=>btn.addEventListener('click',async()=>{const ticker=btn.dataset.toggle;await MemberAuth.api(`/api/member/watchlist/${ticker}`,{method:'PATCH',body:JSON.stringify({alert_enabled:btn.textContent.includes('開啟')})});loadWatchlist();}));
-    target.querySelectorAll('[data-remove]').forEach(btn=>btn.addEventListener('click',async()=>{await MemberAuth.api(`/api/member/watchlist/${btn.dataset.remove}`,{method:'DELETE'});loadWatchlist();}));
-  }
+  async function loadWatchlist(){return window.FTWatchlistRisk.refresh();}
   async function loadPreferences(){
     const {preferences:p}=await MemberAuth.api('/api/member/notification-preferences');
     const form=document.getElementById('preferenceForm');
@@ -135,7 +127,7 @@
       }
     }catch(e){target.textContent='分析歷史狀態暫時無法讀取。';}
   }
-  loadMemberPage();
+  document.addEventListener('DOMContentLoaded',()=>{window.FTWatchlistRisk.init();loadMemberPage().catch(()=>{document.getElementById('mw-status').textContent='會員資料暫時無法讀取';});});
   </script>
 </body>
 </html>
