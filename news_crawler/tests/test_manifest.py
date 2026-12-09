@@ -18,6 +18,14 @@ class TestCrawlerManifest(unittest.TestCase):
         self.assertNotIn("新聞搜尋", cleaned)
         self.assertNotIn("推薦新聞", cleaned)
 
+    def test_moneydj_fallback_title_trimming(self):
+        title = "凱撒衛更正財報"
+        raw = "| | | 新聞搜尋 呈現筆數：  日期區間： " + title + " 本文是公司公告的正確內容 推薦新聞 |"
+        clean = clean_public_article_text(raw,"https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=def",title)
+        self.assertTrue(clean.startswith(title))
+        self.assertNotIn("新聞搜尋",clean)
+        self.assertNotIn("推薦新聞",clean)
+
     def test_do_not_touch_other_publishers(self):
         raw = "一些原文新聞搜尋和推薦新聞，這是報導的一部分"
         self.assertEqual(clean_public_article_text(raw, "https://www.cna.com.tw/news/afe/123.aspx"),raw)
