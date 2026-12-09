@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>未來財報不實風險分析｜FinTrust</title>
-<link rel="stylesheet" href="ft-site.css"><link rel="stylesheet" href="ft-news-rf7.css">
-<script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-site.js"></script><script defer src="ft-news-rf7.js"></script><script defer src="ft-risk-forecast.js"></script>
+<title>財報預警雷達｜FinTrust</title>
+<link rel="stylesheet" href="ft-site.css"><link rel="stylesheet" href="ft-disclosure-radar.css">
+<script defer src="member-auth.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-company-search.js"></script><script defer src="ft-site.js"></script><script defer src="ft-disclosure-radar.js"></script>
 </head><body class="ft-app" data-ft-page="forecast"><header id="ft-header"></header>
-<main class="ft-wrap ft-report-page rf7-full-page">
-<div class="ft-page-title"><h1 data-i18n="nav.futureRisk">未來財報不實風險分析</h1></div>
-<form id="ft-forecast-form" class="ft-report-toolbar rf7-controls" data-ft-section="公司與預測期間" data-ft-section-en="Company and forecast period">
-<div class="ft-field ft-company-field"><label for="ft-forecast-company" data-i18n="audit.search">搜尋公司</label><div class="ft-company-input-wrap"><input id="ft-forecast-company" class="ft-input" type="search" autocomplete="off" required data-i18n-placeholder="audit.companyPlaceholder" placeholder="輸入股票代碼或公司名稱"><div id="ft-forecast-suggestions" class="ft-search-list" role="listbox" hidden></div></div></div>
-<div class="ft-field"><label for="ft-forecast-period" data-ft-en="Target quarter">預測目標季度</label><select id="ft-forecast-period" class="ft-select"></select></div>
-<button id="ft-forecast-run" class="ft-btn ft-btn-primary" type="submit" data-ft-en="Assess future risk">執行風險預警</button>
+<main class="ft-wrap ft-report-page radar-page">
+<div class="ft-page-title"><h1 data-i18n="nav.futureRisk">財報預警雷達</h1><p class="radar-subtitle" data-ft-en="Identify next-quarter financial reporting risk signals from public material disclosures">從公司已公開的重大訊息，提前看見下一季財報的風險訊號</p></div>
+<form id="ft-radar-form" class="ft-panel radar-form">
+<div class="ft-field ft-company-field"><label for="ft-radar-company" data-i18n="audit.search">搜尋公司</label><div class="ft-company-input-wrap"><input id="ft-radar-company" class="ft-input" type="search" autocomplete="off" required placeholder="輸入股票代號或公司名稱"><div id="ft-radar-suggestions" class="ft-search-list" role="listbox" hidden></div></div></div>
+<div id="ft-radar-quarter-field" class="ft-field" hidden><label for="ft-radar-quarter" data-ft-en="Target quarter">目標季度</label><select id="ft-radar-quarter" class="ft-select"></select></div>
+<button class="ft-btn ft-btn-primary" type="submit" data-ft-en="Search warning index">查詢預警指數</button>
 </form>
-<div class="rf7-follow-row"><button id="ft-forecast-follow" type="button" class="ft-btn" data-ft-en="＋ Add to watchlist">＋ 加入追蹤</button><a class="ft-inline-link" href="member.html" data-ft-en="My monitored companies">我的追蹤儀表板</a><span id="ft-forecast-follow-status" role="status"></span></div>
-<section id="ft-news-rf7" class="ft-panel rf7-overview" aria-live="polite" data-ft-section="未來財報風險總覽" data-ft-section-en="Future financial risk overview"></section>
-
+<div class="radar-follow"><button id="ft-forecast-follow" type="button" class="ft-btn" data-ft-en="＋ Add to watchlist">＋ 加入追蹤</button><a class="ft-inline-link" href="member.html" data-ft-en="My monitored companies">我的追蹤儀表板</a><span id="ft-forecast-follow-status" role="status"></span></div>
+<section id="ft-disclosure-radar" class="ft-panel radar-result" aria-live="polite"></section>
+<footer class="radar-footer"><div data-ft-en="The warning index is a relative model assessment of public information (0–100), for research and teaching.">預警指數是模型對公開資訊的相對評估（0–100），供研究與教學參考。</div><a href="financial-audit.html" data-ft-en="Review published statements in Company Health">想看已公布財報的現況？前往企業健檢</a></footer>
 </main><footer class="ft-footer ft-minimal-footer"><div class="ft-wrap">© Mind the GAAP</div></footer></body></html>
