@@ -8,6 +8,8 @@ API="${API_SERVICE:-fintrust-api}"
 EXPECTED_WEB="https://financial-risk-web-v53gsmuxdq-de.a.run.app"
 STATE="${FINTRUST_RELEASE_STATE:-$HOME/.fintrust-user-first-release-state}"
 MODE="${1:-preflight}"
+# Extra flags for the API candidate (instance count, memory, environment variables), e.g. the forecast release in docs/forecast-deploy.md.
+read -r -a api_flags <<< "${FINTRUST_API_DEPLOY_FLAGS:-}"
 die(){ echo "STOP: $*" >&2; exit 1; }
 gc(){ gcloud "$@" --project="$PROJECT" --quiet; }
 service_url(){ gc run services describe "$1" --region="$REGION" --format='value(status.url)'; }
@@ -129,7 +131,7 @@ offline(){
 build_context(){
   CTX="$(mktemp -d)"
   # Export tracked files only, and only the paths needed by the existing Dockerfiles.
-  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","cases_runtime/","dual_runtime/","fintrust_backend/app/"))))')
+  mapfile -t paths < <(git ls-tree -r --name-only HEAD | python3 -c 'import sys; fixed={"Dockerfile.flask","Dockerfile.fastapi",".dockerignore","requirements.txt","ft-mops-data.json","fintrust_backend/requirements.txt","deploy/cloudbuild-flask.yaml","deploy/cloudbuild-fastapi.yaml"}; print("\n".join(p for p in map(str.strip,sys.stdin) if p in fixed or ("/" not in p and p.endswith((".py",".html",".js",".css"))) or p.startswith(("static/","templates/","models/","cases_runtime/","dual_runtime/","fintrust_backend/app/","fintrust_backend/scripts/","fintrust_backend/research/fresh_downloader/"))))')
   git archive HEAD -- "${paths[@]}" | tar -x -C "$CTX"
   [[ -f "${FINTRUST_COFACTS_MODEL_FILE:-}" ]] || die "Set FINTRUST_COFACTS_MODEL_FILE to the supplied private cofacts_svm.json.gz before building"
   python3 - "$FINTRUST_COFACTS_MODEL_FILE" <<'PY'
@@ -178,7 +180,7 @@ stage(){
   gc builds submit "$CTX" --config="$CTX/deploy/cloudbuild-fastapi.yaml" --substitutions="_IMAGE=$api_image"
   gc builds submit "$CTX" --config="$CTX/deploy/cloudbuild-flask.yaml" --substitutions="_IMAGE=$web_image"
   rm -rf "$CTX"
-  gc run deploy "$API" --region="$REGION" --image="$api_image" --revision-suffix="ui-$stamp" --no-traffic --tag="$api_tag"
+  gc run deploy "$API" --region="$REGION" --image="$api_image" --revision-suffix="ui-$stamp" --no-traffic --tag="$api_tag" "${api_flags[@]}"
   mapfile -t ai < <(tag_info "$API" "$api_tag")
   [[ "${#ai[@]}" == 2 ]] || die "API candidate not found"
   health "${ai[1]}"
@@ -213,7 +215,7 @@ repair_backend(){
   api_tag="ui-api-$stamp"; web_tag="ui-web-$stamp"
   gc builds submit "$CTX" --config="$CTX/deploy/cloudbuild-fastapi.yaml" --substitutions="_IMAGE=$api_image"
   rm -rf "$CTX"
-  gc run deploy "$API" --region="$REGION" --image="$api_image" --revision-suffix="ui-$stamp" --no-traffic --tag="$api_tag"
+  gc run deploy "$API" --region="$REGION" --image="$api_image" --revision-suffix="ui-$stamp" --no-traffic --tag="$api_tag" "${api_flags[@]}"
   mapfile -t ai < <(tag_info "$API" "$api_tag")
   [[ "${#ai[@]}" == 2 ]] || die "API candidate not found"
   health "${ai[1]}"

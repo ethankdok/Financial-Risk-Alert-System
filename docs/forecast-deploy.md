@@ -46,55 +46,59 @@ gcloud projects add-iam-policy-binding fintrust-alert-ccu --member="serviceAccou
 
 `datastore.user` 如果這個服務帳號已經有（正式站已經在用 Firestore），第二行會顯示已存在，不用處理。
 
-## 4. 建置並部署候選版本（不接流量）
+## 4. 建置並部署候選版本（Cloud Shell，沿用既有的正式站發布腳本）
 
-在 repo 根目錄、乾淨的 checkout：
-
-```bash
-STAMP=$(date -u +%y%m%d%H%M%S)
-API_IMG=$(gcloud run revisions describe $(gcloud run services describe fintrust-api --region=asia-east1 --format='value(status.traffic[0].revisionName)') --region=asia-east1 --format='value(spec.containers[0].image)' | cut -d@ -f1 | cut -d: -f1):forecast-$STAMP
-WEB_IMG=$(echo $API_IMG | sed 's#fintrust-api#financial-risk-web#')   # 以實際的映像檔名稱為準，不同請手動填
-gcloud builds submit . --config=deploy/cloudbuild-fastapi.yaml --substitutions=_IMAGE=$API_IMG
-gcloud builds submit . --config=deploy/cloudbuild-flask.yaml --substitutions=_IMAGE=$WEB_IMG
-
-gcloud run deploy fintrust-api --region=asia-east1 --image=$API_IMG --no-traffic --tag=forecast \
-  --max-instances=1 --min-instances=1 --no-cpu-throttling --memory=2Gi --cpu=2 --timeout=300 \
-  --update-env-vars=FINTRUST_RISK_EXPORT_DIR=/tmp/model_export,FINTRUST_LIVE_DIR=/tmp/fintrust_live,FINTRUST_FORECAST_STORE=firestore,FINTRUST_MODEL_BUCKET=fintrust-alert-ccu-model
-
-API_TAG_URL=$(gcloud run services describe fintrust-api --region=asia-east1 --format=json | python3 -c 'import sys,json;print([t["url"] for t in json.load(sys.stdin)["status"]["traffic"] if t.get("tag")=="forecast"][0])')
-gcloud run deploy financial-risk-web --region=asia-east1 --image=$WEB_IMG --no-traffic --tag=forecast --update-env-vars=FINTRUST_API_BASE_URL=$API_TAG_URL
-WEB_TAG_URL=$(gcloud run services describe financial-risk-web --region=asia-east1 --format=json | python3 -c 'import sys,json;print([t["url"] for t in json.load(sys.stdin)["status"]["traffic"] if t.get("tag")=="forecast"][0])')
-echo $WEB_TAG_URL
-```
-
-映像檔名稱的取得方式依你現有的命名而定，不一致時照 `user_first_cloud_run_release.sh` 的 `image_base` 邏輯手動填。
-`deploy/user_first_cloud_run_release.sh` 的 `preflight` 會拒絕「樣板環境變數與目前流量版本不同」的情況，所以這次候選版本請用上面的指令，不要用那支腳本的 `stage`。
-
-## 5. 驗證候選版本（在 repo 的 `fintrust_backend` 資料夾，任何電腦都可以）
+腳本 `deploy/user_first_cloud_run_release.sh` 會用私有檔案建置映像檔、跑離線測試、部署成「不接流量的候選版本」，不會動到正式流量。
+新增的 `FINTRUST_API_DEPLOY_FLAGS` 讓你把這次需要的設定（單一實例、記憶體、環境變數）加到 API 候選版本。
 
 ```bash
-python -m scripts.verify_forecast_deploy "$WEB_TAG_URL" --stored 2330 --live 2327
+cd ~/Financial-Risk-Alert-System            # 你之前部署用的 clone，路徑依實際為準
+git fetch origin && git checkout feature/fintrust-forecast-integration-20261210 && git pull
+git status --porcelain                       # 必須沒有任何輸出
+
+export FINTRUST_COFACTS_MODEL_FILE=...       # 你之前部署時用的私有檔案路徑（cofacts_svm.json.gz）
+export FINTRUST_CASES_RUNTIME_FILE=...       # fintrust_cases_runtime.zip
+export FINTRUST_DUAL_RUNTIME_FILE=...        # fintrust_dual_runtime.zip
+export FINTRUST_API_DEPLOY_FLAGS="--max-instances=1 --min-instances=1 --no-cpu-throttling --memory=2Gi --cpu=2 --timeout=300 --update-env-vars=FINTRUST_RISK_EXPORT_DIR=/tmp/model_export,FINTRUST_LIVE_DIR=/tmp/fintrust_live,FINTRUST_FORECAST_STORE=firestore,FINTRUST_MODEL_BUCKET=fintrust-alert-ccu-model"
+
+bash deploy/user_first_cloud_run_release.sh stage
 ```
 
-每一行都要是 `PASS`：
+- 腳本會先做離線測試（要幾分鐘）。結尾顯示 `STAGED; production unchanged.` 和 `Candidate website: <網址>` 才算成功。
+- 顯示 `Existing release state` 代表上一次發布的狀態檔還在（`~/.fintrust-user-first-release-state`，裡面有退回用的資訊），不要刪，先問清楚上一次發布是不是已經完成。
+- 腳本的建置範圍已加入 `fintrust_backend/scripts/` 和 `fintrust_backend/research/fresh_downloader/`，API 映像檔需要它們。
+
+## 5. 驗證候選版本
+
+候選網站網址記在狀態檔的第 7 行：
+
+```bash
+WEB_CAND=$(sed -n 7p ~/.fintrust-user-first-release-state); echo $WEB_CAND
+cd fintrust_backend
+python3 -m scripts.verify_forecast_deploy "$WEB_CAND" --stored 2330 --live 3037
+```
+
+`--live` 請填一家你**還沒有查過、不在 Firestore 裡**的公司（這裡用 3037），否則會直接讀到已存的結果，測不到現場抓取。每一行都要是 `PASS`：
 
 - `model card`：API 取得了模型檔。
 - `stored forecast 2330`：Firestore 的預警資料讀得到。
-- `live query 2327 finished`：真的從雲端連到證交所、抓公告、計分並存檔。**這一行失敗並顯示「目前無法取得公告資料」，代表雲端連不上證交所**。這不是程式問題，沒辦法靠改程式解決，此時改用「只顯示預先算好的公司」並關閉現場查詢（見文末）。
+- `live query 3037 finished`：真的從雲端連到證交所、抓公告、計分並存檔。**這一行失敗並顯示「目前無法取得公告資料」，代表雲端連不上證交所**。這不是程式問題，沒辦法靠改程式解決，此時改用「只顯示預先算好的公司」並關閉現場查詢（見文末）。
 - 最後一行確認算完的結果之後讀得到。
 
-再用手機和電腦打開 `$WEB_TAG_URL` 手動看一遍：搜尋公司、進度視窗、結果頁、會員頁、登入。
+再用手機和電腦打開候選網址手動看一遍：搜尋公司、進度視窗、結果頁、會員頁、登入。
 
 Cloud Run 記錄裡如果出現 `forecast rate limit reached for visitor key ...`，確認那個 key 是一般訪客位址。如果全部都是 Google 的位址（例如 `35.` 或 `2600:1901` 開頭），代表前面還多一層代理，把網站服務的環境變數 `FINTRUST_TRUSTED_PROXY_HOPS` 改成 2。
 
-## 6. 切換流量（可退回）
+## 6. 切換流量（腳本會自動退回失敗的發布）
+
+手動確認沒問題後：
 
 ```bash
-gcloud run services update-traffic fintrust-api --region=asia-east1 --to-tags=forecast=100
-gcloud run services update-traffic financial-risk-web --region=asia-east1 --to-tags=forecast=100
+cd ~/Financial-Risk-Alert-System
+bash deploy/user_first_cloud_run_release.sh promote --browser-verified
 ```
 
-退回：把流量切回前一個版本 `gcloud run services update-traffic <服務> --region=asia-east1 --to-revisions=<舊版本>=100`（舊版本名稱用 `gcloud run revisions list` 查）。
+結尾顯示 `PROMOTED: <正式網址>`，並印出退回指令（前一個版本會保留）。
 
 ## 若雲端連不上證交所
 
