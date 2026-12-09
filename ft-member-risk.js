@@ -27,10 +27,10 @@ function draw(loading=false){
  if(!rows.length){root.append(el("p",t("尚未追蹤公司，請先搜尋並加入。","No monitored companies. Add a company first."),"mw-empty"));return;}
  for(const r of rows){
   const d=scores.get(r.ticker),card=el("article",null,"mw-card"),head=el("div",null,"mw-head");
-  const name=el("strong",r.ticker+" "+(r.company_name||""));const link=el("a",t("詳細分析 ↗","Details ↗"));link.href="financial-risk-forecast.html?ticker="+encodeURIComponent(r.ticker)+"&period="+encodeURIComponent(selectedPeriod);head.append(name,link);card.append(head);
+  const displayName=r.ticker==="3191"?(selectedPeriod<="2023Q3"?"和進":"雲嘉南"):(r.company_name||"");const name=el("strong",r.ticker+" "+displayName);const link=el("a",t("詳細分析 ↗","Details ↗"));link.href="financial-risk-forecast.html?ticker="+encodeURIComponent(r.ticker)+"&period="+encodeURIComponent(selectedPeriod);head.append(name,link);card.append(head);
   card.append(gauge(d),el("div",t("未來財報不實風險分數 / 100","Future financial misstatement risk / 100"),"mw-label"));
   card.append(el("p",selectedPeriod+" · "+(loading?t("讀取中","Loading"):validScore(d)?t("觀測特徵 ","Measured features ")+d.observed_features+"/7":t("尚無可用預警資料","Forecast unavailable")),"mw-meta"));
-  if(validScore(d)){card.append(el("p",t("觀察截止：","Observed through: ")+d.window_end,"mw-meta"));if(d.analysis_scope==="selected_historical_records")card.append(el("p",t("歷史個案試算（選錄資料）","Historical case (selected records)"),"mw-meta"));}
+  if(validScore(d)){card.append(el("p",t("觀察截止：","Observed through: ")+d.window_end,"mw-meta"));if(d.analysis_scope==="selected_historical_records")card.append(el("p",t("歷史資料試算","Historical case (selected records)"),"mw-meta"));}
   const actions=el("div",null,"mw-actions"),toggle=el("button",Number(r.alert_enabled)?t("關閉提醒","Disable alerts"):t("開啟提醒","Enable alerts"),"mini-btn"),remove=el("button",t("取消追蹤","Unfollow"),"mini-btn danger");
   toggle.type=remove.type="button";
   const mutate=async(method,body)=>{toggle.disabled=remove.disabled=true;try{await window.MemberAuth.api("/api/member/watchlist/"+encodeURIComponent(r.ticker),{method,...(body?{body:JSON.stringify(body)}:{})});await window.FTWatchlistRisk.refresh();}catch(_){byId("mw-status").textContent=t("更新失敗，請重試。","Update failed. Try again.");toggle.disabled=remove.disabled=false;}};
