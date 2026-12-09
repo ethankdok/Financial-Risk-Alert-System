@@ -103,6 +103,26 @@ class PublicFetcher:
             self.last_request[host] = time.monotonic()
 
 
+def clean_public_article_text(text, final_url):
+    """Trim obvious site navigation around MoneyDJ article/announcement bodies.
+
+    Conservative markers only. If no article marker is detected, keep the
+    original text and require a later manual quality check.
+    """
+    host = (urlparse(final_url).hostname or "").lower()
+    if host not in ("moneydj.com", "www.moneydj.com"):
+        return text
+    start_markers = ("公開資訊觀測站重大訊息公告", "MoneyDJ新聞")
+    starts = [text.find(marker) for marker in start_markers if text.find(marker) >= 0]
+    if starts:
+        start = min(starts)
+        if start > 0 and start < 2500:
+            text = text[start:].lstrip()
+    foot = text.rfind("推薦新聞")
+    if foot > int(len(text) * 0.65):
+        text = text[:foot].rstrip(" |\\n")
+    return text
+
 def extract(response):
     if "pdf" in response.headers.get("content-type", "").lower() or response.content.startswith(b"%PDF"):
         text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(response.content)).pages[:80])
@@ -150,6 +170,12 @@ def process(item, fetcher, outdir, min_chars):
             result["status"] = "REDIRECT_ROBOTS_DISALLOWED"
             return result
         body, title, published = extract(res)
+        body = clean_public_article_text(body, res.url)
+        if not published and (urlparse(res.url).hostname or "").endswith("moneydj.com"):
+            # MoneyDJ's header sometimes carries a date while meta tags do not.
+            header_date = re.search(r"MoneyDJ新聞\\s+(20\\d{2}-\\d{2}-\\d{2})", body[:180])
+            if header_date:
+                published = header_date.group(1)
         result["extracted_title"], result["published_date_from_page"] = title, published
         result["text_chars"] = len(body)
         m = re.search(r"\d{4}[-/]\d{2}[-/]\d{2}", published)
