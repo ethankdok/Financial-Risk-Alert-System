@@ -1,0 +1,20 @@
+name: Historical news source diagnostics (MoneyDJ filters, GDELT)
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths: ['.github/workflows/historical-news-diagnostics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests beautifulsoup4
+      - name: Inspect MoneyDJ date-filter fields
+        run: python news_crawler/probe_moneydj_date_forms.py
