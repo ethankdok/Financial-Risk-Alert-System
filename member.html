@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="ui-humanize.css">
   <script src="member-auth.js"></script><script src="ft-company-search.js"></script>
   <link rel="stylesheet" href="ft-site.css">
-  <link rel="stylesheet" href="ft-member-risk.css"><script defer src="ft-member-risk.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
+  <link rel="stylesheet" href="ft-member-risk.css"><link rel="stylesheet" href="ft-disclosure-radar.css"><script defer src="ft-disclosure-radar.js"></script><script defer src="ft-member-radar.js"></script><script defer src="ft-i18n.js"></script><script defer src="ft-site.js"></script><script defer src="ft-google-signin.js"></script>
 </head>
 <body class="ft-app ft-member-page ft-auth-checking" data-ft-page="member">
   <header id="ft-header"></header>
@@ -19,9 +19,9 @@
       <section class="content-card mw-panel">
         <h2 data-ft-en="My risk watchlist">我的風險追蹤儀表板</h2>
         <p class="mw-meta" data-ft-en="Monitor the future financial risk of followed companies.">集中查看追蹤企業的未來財報風險。</p>
-        <div class="mw-kpis"><div><span data-ft-en="Following">追蹤公司</span><strong id="mw-total">—</strong></div><div><span data-ft-en="Scored">已有預警分數</span><strong id="mw-available">—</strong></div><div><span data-ft-en="Unavailable">尚無分數</span><strong id="mw-missing">—</strong></div></div>
+        <div class="mw-kpis"><div><span data-ft-en="Following">追蹤公司</span><strong id="mw-total">—</strong></div><div><span data-ft-en="Scored">已有預警指數</span><strong id="mw-available">—</strong></div><div><span data-ft-en="Unavailable">尚無指數</span><strong id="mw-missing">—</strong></div></div>
         <form class="watchlist-form" id="watchlistForm"><select class="form-control" name="ticker" id="watchlistTicker"><option value="">載入公司清單中…</option></select><button class="btn btn-primary" type="submit" data-i18n="member.follow">追蹤</button></form>
-        <div class="mw-toolbar"><label><span data-ft-en="Target quarter">預測季度</span><select id="mw-period" class="form-control"></select></label><label><span data-ft-en="Sort by">排序</span><select id="mw-sort" class="form-control"><option value="risk" data-ft-en="Risk score">風險分數</option><option value="ticker" data-ft-en="Ticker">公司代號</option></select></label><button id="mw-refresh" class="ft-btn" type="button" data-ft-en="Refresh scores">更新分數</button></div>
+        <div class="mw-toolbar"><label><span data-ft-en="Target quarter">目標季度</span><select id="mw-period" class="form-control"></select></label><label><span data-ft-en="Sort by">排序</span><select id="mw-sort" class="form-control"><option value="risk" data-ft-en="Warning index">預警指數</option><option value="ticker" data-ft-en="Ticker">公司代號</option></select></label><button id="mw-refresh" class="ft-btn" type="button" data-ft-en="Refresh scores">更新指數</button></div>
         <p id="mw-status" class="mw-meta" role="status"></p><div class="mw-grid" id="watchlistItems"></div>
       </section>
 
