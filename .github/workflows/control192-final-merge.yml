@@ -1,0 +1,50 @@
+name: FinTrust final 192-company news X consolidation
+on:
+  push:
+    branches: [feature/news-fulltext-crawler-120]
+    paths: ['.github/workflows/control192-final-merge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  full-coverage-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download verified completed batches, wait for two active source workflows
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for id in 48365708854 48366645602; do
+            state=""
+            for attempt in $(seq 1 170); do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.status')
+              if [ "$state" = "completed" ]; then break; fi
+              sleep 15
+            done
+            if [ "$state" != "completed" ]; then echo "Source run $id did not finish"; exit 1; fi
+            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.conclusion')
+            if [ "$conclusion" != "success" ]; then echo "Source run $id failed: $conclusion"; exit 1; fi
+          done
+          mkdir -p news_crawler/merge_inputs/{phase1,control30,seed8,remaining276,recovered84}
+          gh run download 48361719383 --repo "$GITHUB_REPOSITORY" -n fintrust-192-controls-phase1-audit -D news_crawler/merge_inputs/phase1
+          gh run download 48360598472 --repo "$GITHUB_REPOSITORY" -n fintrust-30-historic-controls-features -D news_crawler/merge_inputs/control30
+          gh run download 48358145752 --repo "$GITHUB_REPOSITORY" -n controls-historical-seed-audit -D news_crawler/merge_inputs/seed8
+          gh run download 48365708854 --repo "$GITHUB_REPOSITORY" -n fintrust-192-controls-phase2-audit -D news_crawler/merge_inputs/remaining276
+          gh run download 48366645602 --repo "$GITHUB_REPOSITORY" -n fintrust-recovered84-datefiltered-article-features -D news_crawler/merge_inputs/recovered84
+      - name: Merge source-verified and date-eligible per-company news X
+        run: |
+          python news_crawler/merge_control_192_feature_batches.py             --cohort news_crawler/control_manifest_192.csv             --batch phase1=news_crawler/merge_inputs/phase1/control192_phase1_features/news_event_features.csv             --batch control30=news_crawler/merge_inputs/control30/control30_features/news_event_features.csv             --batch seed8=news_crawler/merge_inputs/seed8/control_seed_features/news_event_features.csv             --batch remaining276=news_crawler/merge_inputs/remaining276/phase2_replay/features/news_event_features.csv             --batch recovered84=news_crawler/merge_inputs/recovered84/datefiltered84_features/news_event_features.csv             --out news_crawler/merged_192_real_news
+      - name: Save final 192 company eight-X matrix and article evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrust-192-companies-8x-merged-news
+          retention-days: 14
+          if-no-files-found: warn
+          path: news_crawler/merged_192_real_news/
