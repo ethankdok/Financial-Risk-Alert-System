@@ -20,9 +20,22 @@ def main():
         page=browser.new_page(viewport={"width":375,"height":812},reduced_motion="reduce")
         errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
         page.add_init_script("const NativeDate=Date; Date.now=()=>NativeDate.parse('2026-12-10T05:45:00+08:00')")
+        polls={"count":0,"cancelled":False}
         def route(r):
             u=r.request.url
             if not u.startswith(base):return r.abort()
+            if "/api/research/risk/forecast/9005/jobs" in u:
+                polls.update(count=0,cancelled=False)
+                return r.fulfill(json={"success":True,"data":{"job_id":"a"*32,"status":"queued","stage":"queued"}})
+            if "/api/research/risk/forecast/jobs/" in u:
+                if u.endswith("/cancel"):
+                    polls["cancelled"]=True
+                    return r.fulfill(json={"success":True,"data":{"status":"cancelled"}})
+                polls["count"]+=1
+                n=polls["count"]
+                data={"job_id":"a"*32,"status":"running","stage":"fetching" if n<5 else "scoring" if n<9 else "saving"}
+                if n>=12:data={"status":"completed","record":{**row,"ticker":"9005"},"from_store":False}
+                return r.fulfill(json={"success":True,"data":data})
             if "/api/research/risk/forecast/9001" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":row,"from_store":True}})
             if "/api/research/risk/forecast/9002" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":{**row,"ticker":"9002","eligible":False,"headline":None,"reason":"incomplete"}}})
             if "/api/research/risk/forecast/9003" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":{**row,"ticker":"9003","seen_in_training":True}}})
@@ -53,6 +66,25 @@ def main():
             page.goto(base+"/financial-risk-forecast.html?ticker="+ticker)
             page.get_by_text(word,exact=False).first.wait_for()
             assert page.locator(".radar-level").count()==0
+        from pathlib import Path
+        out=Path("forecast-ui-screenshots");out.mkdir(exist_ok=True)
+        page.goto(base+"/financial-risk-forecast.html?ticker=9005")
+        page.locator("#ft-processing-dialog").wait_for(state="visible")
+        page.get_by_text("正在取得公開資訊觀測站公告…",exact=True).wait_for()
+        page.screenshot(path=str(out/"offline-progress.png"))
+        page.get_by_text("正在計算預警指標…",exact=True).wait_for()
+        page.get_by_text("正在整理結果…",exact=True).wait_for()
+        page.locator(".radar-level").wait_for()
+        assert page.locator(".radar-level").inner_text()=="未見明顯異常訊號"
+        assert page.locator("#ft-processing-dialog").is_hidden()
+        page.screenshot(path=str(out/"offline-result.png"),full_page=True)
+        page.goto(base+"/financial-risk-forecast.html?ticker=9005")
+        page.locator("#ft-processing-dialog").wait_for(state="visible")
+        page.locator(".ft-progress-close").click()
+        page.get_by_role("button",name="確認取消").click()
+        page.get_by_text("已取消本次查詢",exact=True).wait_for()
+        page.wait_for_timeout(250)
+        assert polls["cancelled"] and page.locator(".radar-level").count()==0
         assert not errors,errors
         print("PASS future default, exact 33.1, evidence published_at, null content, mobile, historical switch, ineligible, training, 404")
         browser.close()
