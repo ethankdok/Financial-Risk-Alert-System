@@ -1,0 +1,65 @@
+name: FinTrust 120-source crawl and quarter feature pipeline
+on:
+  push:
+    branches:
+      - feature/news-fulltext-crawler-120
+    paths:
+      - '.github/workflows/news-fulltext-pipeline.yml'
+      - 'news_crawler/manifest_120.csv'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  crawl-and-features:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install crawler dependencies
+        run: python -m pip install -r news_crawler/requirements.txt
+      - name: Verify 120-row manifest
+        run: |
+          python - <<'PY'
+          import csv
+          with open('news_crawler/manifest_120.csv', encoding='utf-8-sig', newline='') as f:
+              rows=list(csv.DictReader(f))
+          assert len(rows)==120, f"Expected 120; got {len(rows)}"
+          print(f'Validated {len(rows)} source records')
+          PY
+      - name: Crawl public full text from source URLs
+        run: |
+          python news_crawler/crawl_news.py --input news_crawler/manifest_120.csv --out news_crawler/results_fulltext --delay 2.5 --timeout 12
+      - name: Extract quarter-level eight X features
+        run: |
+          python news_crawler/extract_news_features.py --crawl news_crawler/results_fulltext/crawl_results.csv --articles news_crawler/results_fulltext --out news_crawler/feature_results
+      - name: Report actual coverage and extraction statuses
+        if: always()
+        run: |
+          python - <<'PY'
+          import csv,collections,pathlib
+          p=pathlib.Path('news_crawler/results_fulltext/crawl_results.csv')
+          if not p.exists():
+              print('No crawl results generated'); raise SystemExit(0)
+          with p.open(encoding='utf-8-sig',newline='') as f: rows=list(csv.DictReader(f))
+          print('Source rows:',len(rows))
+          print('Status summary:',dict(collections.Counter(r.get('status','') for r in rows)))
+          print('Unique URLs:',len(set(r.get('url','') for r in rows)))
+          f=pathlib.Path('news_crawler/feature_results/news_quarter_features.csv')
+          if f.exists():
+              with f.open(encoding='utf-8-sig',newline='') as h: q=list(csv.DictReader(h))
+              print('Quarter rows:',len(q),'with eligible news:',sum(int(x['eligible_count'])>0 for x in q))
+          PY
+      - name: Save audit CSV and computed features (not full article text)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintrust-news-crawl-audit-and-features
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            news_crawler/results_fulltext/crawl_results.csv
+            news_crawler/feature_results/news_event_features.csv
+            news_crawler/feature_results/news_quarter_features.csv
