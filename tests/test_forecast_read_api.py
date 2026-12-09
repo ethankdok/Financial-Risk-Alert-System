@@ -9,7 +9,12 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from flask import Flask
-from app.routers.risk_ranking import router
+# Load the actual router file without resolving the root Flask app.py as "app".
+from importlib.util import spec_from_file_location, module_from_spec
+_spec = spec_from_file_location("forecast_read_router", Path(__file__).resolve().parents[1] / "fintrust_backend/app/routers/risk_ranking.py")
+_module = module_from_spec(_spec)
+_spec.loader.exec_module(_module)
+router = _module.router
 from research_routes import create_research_blueprint
 from fintrust_client import FinTrustClientError
 
