@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import numpy as np
 import pandas as pd
 import joblib
+from app.services.news_rf7_case import case_row
 
 FEATURES=("negative_news_ratio","sentiment_mean","uncertainty_tone","litigious_tone",
           "risk_event_count","sentiment_change","sentiment_volatility")
@@ -61,7 +62,7 @@ def validate_row(r):
     if not re.fullmatch(r"\d{4,6}",r["ticker"]): raise ValueError("invalid_ticker")
     if not all(isinstance(r[k],str) and r[k].strip() for k in ("feature_spec_id","source_set_id")):
         raise ValueError("missing_provenance")
-    if not r.get("training_feature_parity_verified") or not r.get("coverage_verified"):
+    if r.get("training_feature_parity_verified") is not True or r.get("coverage_verified") is not True:
         raise ValueError("unverified_features")
     start,end=date.fromisoformat(r["window_start"]),date.fromisoformat(r["window_end"])
     if start>end or end>=quarter_start(r["period"]) or end>datetime.now(timezone(timedelta(hours=8))).date(): raise ValueError("invalid_window")
@@ -139,7 +140,8 @@ def score_summary(row, raw):
             "model_id":MODEL_ID,"score":float(raw),"display_score":display_score(raw),
             "window_start":row["window_start"],"window_end":row["window_end"],
             "observed_features":int(np.isfinite(values(row)).sum()),"total_features":7,
-            "score_kind":"uncalibrated_risk_proxy"}
+            "score_kind":"uncalibrated_risk_proxy",
+            "analysis_scope":row.get("analysis_scope","verified_snapshot")}
 
 def watchlist_scores(tickers, period):
     quarter_start(period)
@@ -153,7 +155,7 @@ def watchlist_scores(tickers, period):
         return {"period":period,"items":[missing(t,"research_data_not_configured") for t in tickers]}
     model=load_model(model_path)
     rows,_=load_snapshot(snapshot_path,int(time.monotonic()//60))
-    found=[rows[t,period] for t in tickers if (t,period) in rows]
+    found=[r for t in tickers if (r:=rows.get((t,period)) or case_row(t,period)) is not None]
     scored={r["ticker"]:score_summary(r,v) for r,v in zip(found,predict(model,[values(r) for r in found]))} if found else {}
     return {"period":period,"items":[scored.get(t,missing(t,"no_verified_feature_snapshot")) for t in tickers]}
 
@@ -187,7 +189,7 @@ def dashboard(ticker,period):
         return {**base,"status":"unavailable","reason":"research_data_not_configured"}
     model=load_model(model_path)
     rows,invalid=load_snapshot(snapshot_path,int(time.monotonic()//60))
-    row=rows.get((ticker,period))
+    row=rows.get((ticker,period)) or case_row(ticker,period)
     if not row: return {**base,"status":"unavailable","reason":"no_verified_feature_snapshot"}
     x=values(row)
     ref,score,features=explain(model,x)
@@ -197,4 +199,6 @@ def dashboard(ticker,period):
             "observed_features":int(np.isfinite(x).sum()),"total_features":7,
             "explanation_method":"exact_fixed_median_shapley",
             "features":features,
+            "company_name":row.get("company_name"),"record_count":row.get("record_count"),
+            "feature_explanations":row.get("feature_explanations",{}),
             "evidence":safe_evidence(row),"evidence_scope":"linked_snapshot_records_only","invalid_snapshot_rows":invalid}
