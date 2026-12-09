@@ -1,0 +1,27 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+
+from news_crawler.crawl_news import index_page, load_manifest
+
+
+class TestCrawlerManifest(unittest.TestCase):
+    def test_search_page(self):
+        self.assertTrue(index_page("https://www.moneydj.com/KMDJ/search/list.aspx?x=1"))
+        self.assertFalse(index_page("https://www.1458.com.tw/newsD106663.html"))
+
+    def test_read_csv(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "sample.csv"
+            with p.open("w", encoding="utf-8-sig", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow(["公司", "公司代碼", "發布日期", "事件季度", "標題", "文件摘要", "原始新聞網址（可爬蟲）"])
+                writer.writerow(["巨虹", "8084", "2021/08/13", "2021Q3", "更正意見", "核閱更正", "https://example.com/a"])
+            rows = load_manifest(p)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["company_code"], "8084")
+
+
+if __name__ == "__main__":
+    unittest.main()
