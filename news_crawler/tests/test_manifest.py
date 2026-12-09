@@ -3,13 +3,24 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from news_crawler.crawl_news import index_page, load_manifest
+from news_crawler.crawl_news import index_page, load_manifest, clean_public_article_text
 
 
 class TestCrawlerManifest(unittest.TestCase):
     def test_search_page(self):
         self.assertTrue(index_page("https://www.moneydj.com/KMDJ/search/list.aspx?x=1"))
         self.assertFalse(index_page("https://www.1458.com.tw/newsD106663.html"))
+
+    def test_moneydj_site_wrapper_is_not_part_of_article(self):
+        raw = "| | | 新聞搜尋 呈現筆數：  其它欄位 " + "公開資訊觀測站重大訊息公告 公司營運資訊。\\n推薦新聞 |"
+        cleaned = clean_public_article_text(raw, "https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=abc")
+        self.assertTrue(cleaned.startswith("公開資訊觀測站重大訊息公告"))
+        self.assertNotIn("新聞搜尋", cleaned)
+        self.assertNotIn("推薦新聞", cleaned)
+
+    def test_do_not_touch_other_publishers(self):
+        raw = "一些原文新聞搜尋和推薦新聞，這是報導的一部分"
+        self.assertEqual(clean_public_article_text(raw, "https://www.cna.com.tw/news/afe/123.aspx"),raw)
 
     def test_read_csv(self):
         with tempfile.TemporaryDirectory() as temp:
