@@ -10,6 +10,11 @@ NEGATIVE=("虧損","淨損","逾期","裁罰","判刑","訴訟","違反","保留
 NEGATIVE_WEAK=("更正","暫停","延期","延長","處置","注意交易","放棄","辭任","減資","催繳","異動","展延","調查")
 COMPANY={"8084":"巨虹","2358":"廷鑫","8927":"北基","4132":"國鼎","8935":"邦泰","1806":"冠軍","4950":"牧東","3191":"和進"}
 FIELDS=["company_code","source_date","source_title","extracted_title","source_url","final_url","status","text_chars","company_mentioned","title_match","quality_flags","sentiment_score","positive_hits","negative_hits","weak_negative_hits","negative_words","preview_head_100","preview_tail_100"]
+# Attach the 192 control aliases when they exist; do not mark unknown controls as absent.
+_controls_path=Path(__file__).resolve().with_name("control_manifest_192.csv")
+if _controls_path.exists():
+    with _controls_path.open(encoding="utf-8-sig",newline="") as _fh:
+        COMPANY.update({r.get("ticker",""):r.get("alias","") for r in csv.DictReader(_fh) if r.get("ticker") and r.get("alias")})
 def count(t,words):return {w:t.count(w) for w in words if t.count(w)}
 def quality(crawl,root):
     output=[]; root=Path(root).resolve()
@@ -33,7 +38,7 @@ def quality(crawl,root):
                 a["preview_tail_100"]=re.sub(r"\s+"," ",text[-100:])
                 name=COMPANY.get(row.get("company_code",""),"")
                 a["company_mentioned"]=int(bool(name and (name in text or name in title)))
-                if not a["company_mentioned"]:flags.append("company_absent")
+                if name and not a["company_mentioned"]:flags.append("company_absent")
                 # 2+ Chinese character title blocks / numeric IDs as a simple consistency hint.
                 tokens=re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z]{3,}|\d{2,}",row.get("source_title",""))
                 found=sum(x in (title+" "+text[:400]) for x in tokens)
