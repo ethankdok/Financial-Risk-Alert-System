@@ -1,0 +1,19 @@
+name: RF7 dashboard validation
+on:
+  push:
+    branches: [feature/fintrust-rf7-risk-dashboard-20261210]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r fintrust_backend/requirements.txt pytest
+      - run: node --check ft-news-rf7.js && node --check ft-mops-report.js
+      - run: python -m py_compile financial_routes.py fintrust_backend/app/routers/news_rf7.py
+      - run: cd fintrust_backend && python -m pytest tests/test_news_rf7_dashboard.py -q
