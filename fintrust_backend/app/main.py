@@ -15,6 +15,7 @@ from app.routers.b2b import router as b2b_router
 from app.routers.official_events import router as official_events_router
 from app.routers.text_mining import router as text_mining_router
 from app.routers.temporal_research import router as temporal_research_router
+from app.routers.risk_ranking import router as risk_ranking_router
 from app.routers.temporal_dataset import router as temporal_dataset_router
 
 
@@ -55,6 +56,7 @@ app.include_router(conference_pdfs_router)
 app.include_router(official_events_router)
 app.include_router(text_mining_router)
 app.include_router(temporal_research_router)
+app.include_router(risk_ranking_router)
 app.include_router(temporal_dataset_router)
 app.include_router(historical_research_router)
 app.include_router(integrity_router)

@@ -311,6 +311,21 @@ def fold_report(y, score, groups, seed=42, n_boot=1000, n_perm=1000):
                 note="CI resamples industry folds; with ~7 positives it is wide by construction.")
 
 
+def feature_columns(row):
+    """Which columns belong to which feature set. Shared by evaluation and the model export so they cannot drift apart."""
+    cov = [c for c in row if c == "bd_n_bodies" or c.endswith("_body_share")]  # how much body text was fetched, not what it says
+    bd_all = [c for c in row if c.startswith("bd_") and c not in cov]
+    return dict(
+        txt=[c for c in row if c in t.FIELDS or re.match(r"w\d+_", c)],
+        fin=[c for c in row if c.startswith("fin_") and c != "fin_period"],
+        gd=[c for c in row if c.startswith("gd_") and c != "gd_total_n"],
+        act=[c for c in row if re.fullmatch(r"w\d+_n", c)],
+        cov=cov, bd_all=bd_all,
+        bd_tax=[c for c in bd_all if re.search(r"_cat_|_nonroutine|burst", c) and re.search(r"w(90|365)_|burst", c)],
+        bd_text=[c for c in bd_all if re.search(r"_tone_|drift_", c)],                 # wording only
+        bd_amt=[c for c in bd_all if re.search(r"_amount|_pct_|_related_|_counterparties", c)])  # grows with the number of bodies
+
+
 def evaluate(rows, ev_by_sample, seed=42, include_body=False, n_boot=1000, n_perm=1000, label=""):
     """Leave-one-industry-out. Industry (not target quarter) is the group so a control company never sits in both
     train and test, and cases sharing an industry are held out together."""
@@ -335,23 +350,16 @@ def evaluate(rows, ev_by_sample, seed=42, include_body=False, n_boot=1000, n_per
     use = [r for r, k in zip(use, keep) if k]
     groups = groups[keep]
     y = np.array([r["y"] for r in use])
-    txt_cols = [c for c in use[0] if c in t.FIELDS or re.match(r"w\d+_", c)]
-    fin_cols = [c for c in use[0] if c.startswith("fin_") and c != "fin_period"]
+    cols = feature_columns(use[0])
+    txt_cols, fin_cols, gd_cols = cols["txt"], cols["fin"], cols["gd"]
     docs = [" ".join(clean_title(e) for e in ev_by_sample[(r["ticker"], r["target_quarter"])]) for r in use]
-    mat = lambda cols: np.array([[num(r[c]) for c in cols] for r in use])
-    gd_cols = [c for c in use[0] if c.startswith("gd_") and c != "gd_total_n"]
+    mat = lambda cols_: np.array([[num(r[c]) for c in cols_] for r in use])
     sets = {"text_event": (mat(txt_cols), False), "text_event_cluster": (mat(txt_cols), True)}
     # Confound check: does plain announcement volume (company size / activity) already explain the ranking?
-    act_cols = [c for c in use[0] if re.fullmatch(r"w\d+_n", c)]
+    act_cols, cov_cols = cols["act"], cols["cov"]
+    bd_all, bd_tax, bd_text, bd_amt = cols["bd_all"], cols["bd_tax"], cols["bd_text"], cols["bd_amt"]
     if act_cols:
         sets["activity_only"] = (mat(act_cols), False)
-    # Coverage columns say HOW MUCH body text was fetched, not what it says. They are kept out of every content set and
-    # evaluated alone (body_coverage_only): if that alone ranks the cases, the content sets are just measuring coverage.
-    cov_cols = [c for c in use[0] if c == "bd_n_bodies" or c.endswith("_body_share")]
-    bd_all = [c for c in use[0] if c.startswith("bd_") and c not in cov_cols]
-    bd_tax = [c for c in bd_all if re.search(r"_cat_|_nonroutine|burst", c) and re.search(r"w(90|365)_|burst", c)]
-    bd_text = [c for c in bd_all if re.search(r"_tone_|drift_", c)]            # wording only, independent of how many bodies
-    bd_amt = [c for c in bd_all if re.search(r"_amount|_pct_|_related_|_counterparties", c)]  # grows with the number of bodies
     if include_body and bd_all and np.isfinite(mat(bd_all)).any():
         sets["body_coverage_only"] = (mat(cov_cols), False)
         sets["body_event_types"] = (mat(bd_tax), False)

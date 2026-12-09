@@ -1,0 +1,60 @@
+"""Read-only early-warning risk ranking written by scripts/export_model.py.
+
+Serves data/model_export/risk_scores.json (override with FINTRUST_RISK_EXPORT_DIR). The score is a ranking inside an
+industry and target quarter, not a probability and not a verdict about a company; the model card lists the limits.
+Protected like the other research endpoints because it names companies.
+"""
+from __future__ import annotations
+
+import json
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Path as PathParam, Query
+
+from app.routers.financial import require_ingestion_token
+
+router = APIRouter(prefix="/api/v1/research/risk", tags=["risk-ranking"], dependencies=[Depends(require_ingestion_token)])
+DEFAULT_DIR = Path(__file__).resolve().parents[2] / "data" / "model_export"
+DISCLAIMER = "風險排名僅為同產業內的相對排序，不是機率，也不是對任何公司的判斷；請參閱模型卡的限制。"
+
+
+def _dir() -> Path:
+    return Path(os.getenv("FINTRUST_RISK_EXPORT_DIR") or DEFAULT_DIR)
+
+
+@lru_cache(maxsize=4)
+def _load(path: str, mtime: float) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _read(name: str) -> dict:
+    f = _dir() / name
+    if not f.is_file():
+        raise HTTPException(status_code=503, detail="Risk model export not found; run scripts.export_model first.")
+    return _load(str(f), f.stat().st_mtime)
+
+
+@router.get("/model-card")
+def model_card():
+    return _read("model_card.json")
+
+
+@router.get("/ranking")
+def ranking(industry: str | None = Query(None, max_length=4), target_quarter: str | None = Query(None, pattern=r"^\d{4}Q[1-4]$"),
+            model: str = Query("headline", pattern="^(headline|content)$"), limit: int = Query(20, ge=1, le=500)):
+    data = _read("risk_scores.json")
+    rows = [r for r in data["scores"] if model in r and (industry is None or r["industry"] == industry)
+            and (target_quarter is None or r["target_quarter"] == target_quarter)]
+    rows.sort(key=lambda r: r[model]["rank"])
+    return dict(version=data["version"], model=model, disclaimer=DISCLAIMER, count=len(rows), scores=rows[:limit])
+
+
+@router.get("/companies/{ticker}")
+def company(ticker: str = PathParam(..., pattern=r"^\d{4,6}$")):
+    data = _read("risk_scores.json")
+    rows = [r for r in data["scores"] if r["ticker"] == ticker]
+    if not rows:
+        raise HTTPException(status_code=404, detail="No risk score for this company.")
+    return dict(version=data["version"], disclaimer=DISCLAIMER, scores=rows)
