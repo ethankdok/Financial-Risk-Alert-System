@@ -32,4 +32,18 @@ class Test(unittest.TestCase):
   with zipfile.ZipFile(b) as z:m=zip_members(z,'2018Q3');self.assertEqual(len(m['1806']),1);self.assertNotIn('4205',m)
   raw=b'<?xml version="1.0"?><xbrli:xbrl xmlns:xbrli="x">'+b'a'*1200+b'</xbrli:xbrl>'
   self.assertTrue(valid_ix(raw,'1806','2018Q3'));self.assertEqual(raw_suffix(raw),'.xml')
+ def test_detail_identity_and_parse(self):
+  import fetch_details as fd
+  row="<tr><td> 1806</td><td><input onclick=\"document.t05st01_fm.action='ajax_t05st01';document.t05st01_fm.seq_no.value='1';document.t05st01_fm.spoke_time.value='152843';document.t05st01_fm.spoke_date.value='20190108';document.t05st01_fm.co_id.value='1806';document.t05st01_fm.TYPEK.value='sii';openWindow(this.form ,'');\" type=\"button\" value=\"詳細資料\"/></td></tr>"
+  ident=fd.row_identity(row);self.assertEqual(ident['spoke_date'],'20190108');self.assertEqual(ident['TYPEK'],'sii');self.assertIsNone(fd.row_identity('<tr><td>x</td></tr>'))
+  self.assertEqual(fd.detail_params(ident)['seq_no'],'1')
+  page='<table><tr><th>公司代號</th><td>1806 冠軍</td></tr><tr><th>主旨</th><td>代子公司資金貸與公告</td></tr><tr><th>說明</th><td>1.事實發生日:108/01/08 2.貸與金額新台幣一億元</td></tr></table>'.encode()
+  body=fd.parse_detail(page,ident)['text'];self.assertIn('貸與金額',body);self.assertNotIn('<',body)
+  with self.assertRaises(ValueError):fd.parse_detail('<html>1806 查無資料</html>'.encode(),ident)
+  with self.assertRaises(PermissionError):fd.parse_detail('<html>The page cannot be accessed 1806</html>'.encode(),ident)
+ def test_not_public_issuer_is_its_own_status(self):
+  page='<html>公開資訊觀測站 該 2358 公開發行公司不繼續公開發行！</html>'.encode()
+  with self.assertRaises(NotPublicIssuer):mops_parse(page,'2358',2021)
+  with self.assertRaises(ValueError) as cm:mops_parse('<html>某個新的提示頁面</html>'.encode(),'1342',2018)
+  self.assertIn('某個新的提示頁面',str(cm.exception));self.assertNotIsInstance(cm.exception,NotPublicIssuer)
 if __name__=='__main__':unittest.main()

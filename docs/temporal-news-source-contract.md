@@ -24,3 +24,15 @@ Store 裡其他來源仍會保存，報告的 `unused_sources` 與樣本表的 `
 2. 取得鉅亨或中央社授權後，寫入 `/news/import`，並把來源加進 `sources`；正負例必須同來源、同日期範圍、同規則。
 3. GDELT 只能做月度數值特徵（文章數、平均 tone），需另設儲存，不能偽造標題。
 4. MOPS 覆蓋率修復（分頁、失敗重試）與歷史公司名錄。
+
+## Known source limits found by real runs (2026-12-09)
+
+* **MOPS answers from its current registry.** For 2358 (廷鑫) every year and every market type returns
+  "該公司不繼續公開發行"; the downloader records this as `source_not_public_issuer`, never retries it, and the mining step
+  excludes the sample with that reason (`excluded_samples` in metrics.json). It is not treated as "no events".
+  The other 7 fixed cases return listings. Cases that left public issuance after the incident therefore lack MOPS history,
+  and the current-directory roster has the same survivorship bias for controls: report this as a limitation.
+* **Names change.** 4950 is now 金耘國際 (formerly 牧東光電), 3191 is now 雲嘉南 (formerly 和進). Name-matching sources
+  (GDELT organisation aliases) must use the name in force at the time, not today's name.
+* `scripts/validate_curated_vs_mops.py` compares the hand-curated list with collected MOPS rows (+-1 day, title overlap).
+  Curated items from news/company sites are case evidence, not training features.

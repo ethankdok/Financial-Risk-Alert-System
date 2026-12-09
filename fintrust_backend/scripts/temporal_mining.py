@@ -65,13 +65,24 @@ def to_event(source, ticker, title, text, ts, url):
     return p.event(source, ticker, title, text, ts, url, {})
 
 
+def _detail_key(raw_row):
+    """(spoke_date, spoke_time, seq_no) from the listing row's 詳細資料 button, matching fetch_details.py."""
+    g = lambda k: (re.search(k + r"\.value='([^']*)'", raw_row or "") or [None, ""])[1]
+    return (g("spoke_date"), g("spoke_time"), g("seq_no"))
+
+
 def load_fresh(root: Path):
     cohort = list(csv.DictReader(open(root / "cohort.csv", encoding="utf-8-sig")))
     events: dict[str, list] = {}
     for f in sorted((root / "events").glob("*/*.json")):
         code = f.parent.name
+        bodies = {}  # optional MOPS body text written by fetch_details.py; listing-only events keep text=""
+        for d in (root / "details" / code).glob("*.json") if (root / "details" / code).is_dir() else []:
+            j = json.loads(d.read_text(encoding="utf-8"))
+            bodies[(j["spoke_date"], j["spoke_time"], j["seq_no"])] = j["text"]
         for r in json.loads(f.read_text(encoding="utf-8")):
-            events.setdefault(code, []).append(to_event("mops", code, r["title"], "", r["published_at"], r.get("source_url", "")))
+            events.setdefault(code, []).append(to_event("mops", code, r["title"], bodies.get(_detail_key(r.get("raw_row")), ""),
+                                                        r["published_at"], r.get("source_url", "")))
     status = {}
     db = root / "progress.sqlite3"
     if db.exists():
@@ -164,6 +175,7 @@ def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None)
     cov = as_cov(status)(s["ticker"], p.month_starts(cutoff, months))
     row = dict(ticker=s["ticker"], target_quarter=s["target_quarter"], y=int(s["y"]), industry=s.get("industry", ""),
                cutoff=cutoff.isoformat(), n_events=len(ev), source_coverage="|".join(cov),
+               coverage_blockers="|".join(sorted({c for c in cov if c not in OK_STATUS})),
                eligible=bool(ev) and bool(cov) and all(c in OK_STATUS for c in cov))
     for src in sorted({e["source"] for e in every} | set(sources)):  # visibility into what each source contributed
         mo = {t.timestamp(e).strftime("%Y-%m") for e in every if e["source"] == src}
@@ -345,6 +357,9 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                   unused_sources=sorted(set(seen) - set(sources)),
                   scope=f"{len(rows)} samples ({sum(r['y'] for r in rows)} positive), window {months} months, as-of cutoff enforced",
                   eligible_samples=sum(r["eligible"] for r in rows), events_used=len(docs),
+                  excluded_samples=[dict(ticker=r["ticker"], target_quarter=r["target_quarter"], y=r["y"],
+                                         reason=r["coverage_blockers"] or "no events in window")
+                                    for r in rows if not r["eligible"]][:200],
                   clustering=cl, supervised=evaluate(rows, evs), training_ready=False,
                   caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
                            "Controls are provisional zeros; Y labels of controls are not verified.",

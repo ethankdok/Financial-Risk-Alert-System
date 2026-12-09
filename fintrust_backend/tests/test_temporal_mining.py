@@ -91,3 +91,25 @@ def test_gdelt_columns_added_without_changing_eligibility():
     base, _ = m.sample_row(s, events, {}, status)
     with_gd, _ = m.sample_row(s, events, {}, status, gdelt=gd)
     assert with_gd["gd_w90_n"] == 1 and with_gd["eligible"] == base["eligible"] and "gd_w90_n" not in base
+
+
+def test_load_fresh_attaches_detail_body_only_where_fetched(tmp_path):
+    import csv as _csv, json as _json
+    (tmp_path / "events" / "1806").mkdir(parents=True)
+    (tmp_path / "details" / "1806").mkdir(parents=True)
+    (tmp_path / "cohort.csv").write_text("ticker,target_quarter,y,industry\n1806,2020Q3,1,X\n", encoding="utf-8")
+    btn = "seq_no.value='1';spoke_time.value='152843';spoke_date.value='20190108';co_id.value='1806'"
+    rows = [dict(title="資金貸與", published_at="2019-01-08T15:28:43+08:00", raw_row=btn, source_url=""),
+            dict(title="其他公告", published_at="2019-02-01T09:00:00+08:00", raw_row="<tr></tr>", source_url="")]
+    (tmp_path / "events" / "1806" / "2019.json").write_text(_json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "details" / "1806" / "x.json").write_text(_json.dumps(dict(spoke_date="20190108", spoke_time="152843", seq_no="1", text="貸與金額一億元")), encoding="utf-8")
+    _, events, _ = m.load_fresh(tmp_path)
+    by = {e["title"]: e["text"] for e in events["1806"]}
+    assert "貸與金額" in by["資金貸與"] and by["其他公告"] == ""
+
+
+def test_company_with_no_mops_history_is_excluded_with_a_reason_not_treated_as_quiet():
+    s = dict(ticker="2358", target_quarter="2022Q4", y="1", industry="X")
+    status = {f"mops:2358:{y}": "source_not_public_issuer" for y in (2020, 2021, 2022)}
+    row, _ = m.sample_row(s, {}, {}, status)
+    assert row["eligible"] is False and row["coverage_blockers"] == "source_not_public_issuer"

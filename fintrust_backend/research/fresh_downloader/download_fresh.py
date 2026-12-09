@@ -117,6 +117,9 @@ def make_cohort(rows,historical,only_cases=False):
             samples[key]={**r,'target_quarter':target,'cutoff':cutoff.isoformat(),'y':1 if r['ticker']==case else 0,'label_status':'project_case' if r['ticker']==case else 'provisional_zero','universe_status':'historical_snapshot' if historical and eligible else 'current_directory_proxy' if eligible else 'unresolved_case_only'}
     return list(samples.values()),unresolved
 
+class NotPublicIssuer(ValueError):
+    """MOPS answers from its CURRENT registry: a company that stopped public issuance gets no history, for any year."""
+
 def mops_parse(raw,code,year):
     soup=BeautifulSoup(raw,'html.parser'); body=soup.get_text(' ',strip=True)
     if any(x in body.lower() for x in ('access denied','captcha','查詢過於頻繁','拒絕存取','系統忙碌','請稍後再試','the page cannot be accessed','page cannot be accessed')):raise PermissionError('source restriction / busy response')
@@ -144,8 +147,9 @@ def mops_parse(raw,code,year):
                 rows.append(dict(ticker=code,published_at=ts,publication_precision='second' if clock else 'day',title=title,source='MOPS',text_scope='headline',row_identity=json.dumps(identity,ensure_ascii=False),raw_row=str(tr)))
             except (ValueError,IndexError,TypeError):bad+=1
     if not header:
+        if '不繼續公開發行' in body:raise NotPublicIssuer(clean(body)[:80])
         if any(x in body for x in ('查無資料','查無所需資料','無符合條件')):return [],'explicit_empty'
-        raise ValueError('unrecognized listing')
+        raise ValueError('unrecognized listing: '+clean(body)[:100])  # keep the page text so the next failure explains itself
     unique={sha((r['ticker']+'|'+r['published_at']+'|'+r['title']+'|'+r['row_identity']).encode()):r for r in rows}
     paging=bool(re.search(r'下一頁|下頁|goPage\s*\(|changePage\s*\(',str(soup),re.I))
     status='partial' if bad or foreign or paging or not unique else 'parsed_unreconciled'
@@ -159,6 +163,7 @@ def disclosures(c,samples,months,max_jobs):
     print('MOPS planned company-years',len(needed),flush=True); attempts=0
     for code,year in sorted(needed):
         key=f'mops:{code}:{year}'; dest=c.root/'events'/code/f'{year}.json'
+        if c.status(key)=='source_not_public_issuer':continue   # permanent answer from MOPS, never retried
         if c.status(key) in ('parsed_unreconciled','explicit_empty') and dest.exists():continue
         if max_jobs and attempts>=max_jobs:break
         attempts+=1
@@ -168,6 +173,7 @@ def disclosures(c,samples,months,max_jobs):
             for r in rows:r.update(source_url=url,archive=archive,sha256=sha(b))
             dump(dest,rows);c.record(key,status,count=len(rows),archive=archive,url=url)
         except PermissionError as e:c.record(key,'blocked',error=str(e));break
+        except NotPublicIssuer as e:c.record(key,'source_not_public_issuer',error=str(e))
         except Exception as e:c.record(key,'failed',error=str(e)[:300])
 
 def zip_members(z,period):
