@@ -36,7 +36,9 @@ def _read(name: str) -> dict:
 
 @router.get("/model-card")
 def model_card():
-    return _read("model_card.json")
+    card = dict(_read("model_card.json"))
+    card["models"] = {k: {f: v for f, v in m.items() if f != "reference_scores"} for k, m in card.get("models", {}).items()}
+    return card
 
 
 @router.get("/ranking")

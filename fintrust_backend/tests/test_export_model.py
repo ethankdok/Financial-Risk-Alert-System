@@ -46,6 +46,7 @@ def test_export_writes_models_scores_and_card(tmp_path, monkeypatch):
     one = data["scores"][0]
     assert {"ticker", "industry", "headline"} <= set(one)
     assert any("content" in r for r in data["scores"])
+    assert 0 <= one["headline"]["index"] <= 100 and one["headline"]["level"] in ("low", "medium", "elevated", "high")
     assert 0 <= one["headline"]["score"] <= 1 and 0 < one["headline"]["percentile"] <= 100
     # ranks inside one industry are a permutation 1..n
     ind = [r["headline"]["rank"] for r in data["scores"] if r["industry"] == "10"]
@@ -68,3 +69,10 @@ def test_export_writes_models_scores_and_card(tmp_path, monkeypatch):
     assert c.get("/api/v1/research/risk/model-card").json()["version"] == ex.MODEL_VERSION
     monkeypatch.setenv("FINTRUST_RISK_EXPORT_DIR", str(tmp_path / "nothing"))
     assert c.get("/api/v1/research/risk/model-card").status_code == 503
+
+
+def test_index_is_the_position_among_reference_scores():
+    ref = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    assert ex.to_index(0.95, ref) == 90.0 and ex.to_index(0.0, ref) == 0.0 and ex.to_index(1.0, ref) == 95.0
+    assert ex.to_index(0.5, ref) == 45.0 and ex.to_index(0.45, ref) == 40.0
+    assert [ex.level_of(i) for i in (10, 50, 80, 95)] == ["low", "medium", "elevated", "high"]

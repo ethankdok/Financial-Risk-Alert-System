@@ -106,6 +106,23 @@ def oof_scores(spec, cols, rows, docs):
     return out
 
 
+LEVELS = ((95, "high", "高"), (80, "elevated", "偏高"), (50, "medium", "中等"), (0, "low", "較低"))
+
+
+def to_index(score, ref):
+    """0-100 display index: where the score sits among the reference scores (out-of-fold scores of every sample the model was
+    validated on). 50 = typical of the reference set, 95+ = in the top 5% of it. It is a relative position, not a probability."""
+    ref = np.sort(np.asarray(ref, float))
+    lo, hi = np.searchsorted(ref, score, "left"), np.searchsorted(ref, score, "right")
+    return round(100 * (lo + hi) / 2 / len(ref), 1)
+
+
+def level_of(index):
+    for floor, key, _ in LEVELS:
+        if index >= floor:
+            return key
+
+
 def pct_in_group(rows, score, key):
     """rank 1 = highest risk; percentile 100 = highest risk of its (industry, target quarter) group."""
     res = {}
@@ -153,11 +170,13 @@ def build(fresh: Path, out: Path, months=24, body_cap=15, financials=None):
         pos = pct_in_group([r for r, k in zip(rs, ok) if k], oof[ok], key)
         valid_rows = [(i, r) for i, (r, k) in enumerate(zip(rs, ok)) if k]
         for j, (i, r) in enumerate(valid_rows):
+            idx = to_index(oof[i], oof[ok])
             records.setdefault((r["ticker"], r["target_quarter"]), dict(
                 ticker=r["ticker"], target_quarter=r["target_quarter"], industry=r["industry"], known_case=bool(r["y"]),
                 cutoff=r["cutoff"], n_events=r["n_events"]))[key] = dict(
-                    score=round(float(oof[i]), 4), **pos[j], drivers=final.drivers(r, docs[i]))
+                    score=round(float(oof[i]), 4), index=idx, level=level_of(idx), **pos[j], drivers=final.drivers(r, docs[i]))
         cards[key] = dict(spec, features=cols, n_train=len(rs), positives=int(y.sum()),
+                          reference_scores=[round(float(v), 5) for v in np.sort(oof[ok])],
                           training_tickers=len({r["ticker"] for r in rs}))
     metrics = {}
     mp = Path(tm.__file__).resolve().parent.parent
@@ -180,7 +199,10 @@ def build(fresh: Path, out: Path, months=24, body_cap=15, financials=None):
         version=MODEL_VERSION, generated_at=dt.datetime.now().isoformat(timespec="seconds"),
         task="Rank companies of one industry by early-warning risk for the next quarter's financial-statement anomaly, "
              "using only information published before the quarter began.",
-        score_meaning="Ranking inside (industry, target quarter). Not a probability; do not read it as yes/no.",
+        score_meaning="index = position of the model score among the out-of-fold scores of the validation sample (0-100, 50 typical, "
+                      "95+ top 5%). A relative early-warning index, not a probability and not a yes/no verdict. rank/percentile "
+                      "inside the industry are kept for research views.",
+        index_levels=[dict(from_index=f, level=k, label=l) for f, k, l in LEVELS],
         models={k: dict(cards[k], metrics=metrics.get(k)) for k in cards},
         validation="leave-one-industry-out; every score in risk_scores.json is out-of-fold",
         limitations=[
