@@ -154,7 +154,7 @@ stage(){
   [[ "$base" =~ ^[a-zA-Z0-9._/-]+@sha256:[a-f0-9]{64}$ ]] || die "Cannot pin v2 candidate image"
   web_image="$(image_base "${v2[5]}"):ui-$stamp"; web_tag="ui-web-$stamp"
   CTX="$(mktemp -d)"
-  local -a web=(financial-risk-forecast.html ft-risk-forecast.js ft-news-rf7.js ft-member-risk.js)
+  local -a web=(financial-risk-forecast.html ft-risk-forecast.js ft-news-rf7.js ft-member-risk.js ft-company-search.js)
   git archive HEAD -- "${web[@]}" deploy/cloudbuild-flask.yaml | tar -x -C "$CTX"
   {
     printf 'FROM %s\nWORKDIR /app\n' "$base"
@@ -164,7 +164,7 @@ stage(){
       printf 'COPY %s /app/%s\n' "$p" "$p"
     done
   } > "$CTX/Dockerfile.flask"
-  for p in ft-risk-forecast.js ft-news-rf7.js ft-member-risk.js; do node --check "$p"; done
+  for p in ft-risk-forecast.js ft-news-rf7.js ft-member-risk.js ft-company-search.js; do node --check "$p"; done
   node tests/ft_forecast_identity_smoke.cjs
   gc builds submit "$CTX" --config="$CTX/deploy/cloudbuild-flask.yaml" --substitutions="_IMAGE=$web_image"
   rm -rf "$CTX"
