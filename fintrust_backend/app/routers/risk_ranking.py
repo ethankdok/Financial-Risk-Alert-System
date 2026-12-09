@@ -61,19 +61,18 @@ def company(ticker: str = PathParam(..., pattern=r"^\d{4,6}$")):
 
 @router.get("/forecast/{ticker}")
 def forecast(ticker: str = PathParam(..., pattern=r"^\d{4,6}$")):
-    """Read batch-generated prospective rows; never fetch or score on request."""
+    """Read batch- or live-generated prospective rows; never fetch or score on request."""
+    from scripts.forecast_store import get_store
     try:
-        data = _read("forecast_scores.json")
-    except (OSError, ValueError):
+        store = get_store(_dir())
+        rows = [r for r in store.for_ticker(ticker) if r.get("analysis_mode") == "prospective"]
+        meta = store.meta(rows) if rows else {}
+    except Exception:
         raise HTTPException(status_code=503, detail="Forecast export unavailable.")
-    if not isinstance(data, dict) or not isinstance(data.get("scores"), list):
-        raise HTTPException(status_code=503, detail="Invalid forecast export.")
-    rows = [r for r in data["scores"] if isinstance(r, dict) and str(r.get("ticker")) == ticker
-            and r.get("analysis_mode") == "prospective"]
     if not rows:
         raise HTTPException(status_code=404, detail="No prospective forecast for this company.")
-    return dict(version=data.get("version"), generated_at=data.get("generated_at"),
-                index_basis=data.get("index_basis"), scores=rows)
+    return dict(version=meta.get("version"), generated_at=meta.get("generated_at"),
+                index_basis=meta.get("index_basis"), scores=rows)
 
 @router.post("/forecast/{ticker}/jobs")
 def create_forecast_job(ticker: str = PathParam(..., pattern=r"^\d{4,6}$"), target_quarter: str = Query(..., pattern=r"^\d{4}Q[1-4]$")):

@@ -1,4 +1,5 @@
 """Bounded single-process forecast worker. Scoring is delegated to score_quarter unchanged."""
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,6 +14,8 @@ _lock = Lock()
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="forecast")
 _jobs = {}
 MAX_JOBS = 32
+LIVE_PER_HOUR = int(os.getenv("FINTRUST_LIVE_JOBS_PER_HOUR") or 30)  # new MOPS downloads this service starts per hour, all users together
+_starts = deque()
 TTL = 3600
 TERMINAL = {"completed", "failed", "cancelled"}
 TZ = timezone(timedelta(hours=8))
@@ -26,8 +29,17 @@ def next_quarter():
     return f"{n // 4}Q{n % 4 + 1}"
 
 def _scorer():
-    from scripts.score_quarter import score_company, LiveScoreError, stored_record
-    return score_company, LiveScoreError, stored_record
+    """(score one company, download-error type, stored-and-young record). The record store is the file or Firestore, FINTRUST_FORECAST_STORE."""
+    from scripts.score_quarter import score_company, LiveScoreError, young_enough
+    from scripts.forecast_store import get_store
+
+    def stored(export, ticker, target, age):
+        row = get_store(export).get(ticker, target)
+        return young_enough(row, age) if row else None
+
+    def scorer(ticker, target, **kw):
+        return score_company(ticker, target, store=get_store(kw["export_dir"]), **kw)
+    return scorer, LiveScoreError, stored
 
 def _dirs():
     root = Path(__file__).resolve().parents[2]
@@ -84,7 +96,13 @@ def create(ticker, target):
                 if len(_jobs)<MAX_JOBS: break
                 del _jobs[v["job_id"]]
         if len(_jobs)>=MAX_JOBS:
-            raise HTTPException(503, "查詢繁忙，請稍後再試")
+            raise HTTPException(503, "查詢繁忙，請稍後再試", headers={"Retry-After": "60"})
+        now=time.monotonic()
+        while _starts and now-_starts[0]>3600:
+            _starts.popleft()
+        if len(_starts)>=LIVE_PER_HOUR:  # protects the MOPS connection of the whole service, whoever asks
+            raise HTTPException(503, "查詢繁忙，請稍後再試", headers={"Retry-After": str(int(3600-(now-_starts[0]))+1)})
+        _starts.append(now)
         job_id=uuid.uuid4().hex
         j=dict(job_id=job_id,ticker=ticker,target_quarter=target,status="queued",stage="queued",cancel=Event(),updated=time.monotonic())
         _jobs[job_id]=j

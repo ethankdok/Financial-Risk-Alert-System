@@ -8,10 +8,12 @@ error statuses (404 / 409 / 422 / 503) are passed through with their structured 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
 from fintrust_client import FinTrustClient, FinTrustClientError
+from rate_limit import client_ip, forecast_limits
 
 _TICKER = re.compile(r"^\d{4,6}$")
 _QUARTER = re.compile(r"^\d{4}Q[1-4]$")
@@ -133,9 +135,20 @@ def create_research_blueprint(client: FinTrustClient | None = None):
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    def forecast_job_proxy(method, path, params=None):
+    new_queries, any_request = forecast_limits()
+
+    def too_many(seconds: int, visitor: str = ""):
+        logging.getLogger(__name__).warning("forecast rate limit reached for visitor key %s", visitor)  # shows whether the key is a real visitor, see docs/forecast-deploy.md
+        response = respond({"success": False, "error": "rate_limited", "detail": "查詢次數過多，請稍後再試", "status_code": 429}, 429)
+        response.headers["Retry-After"] = str(max(1, seconds))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def forecast_job_proxy(method, path, params=None, visitor=None):
         try:
             data = get_client().request(method, "/api/v1/research/risk/forecast/" + path, params=params)
+            if visitor and isinstance(data, dict) and data.get("status") in ("queued", "running"):
+                new_queries.hit(visitor)  # only a download that really starts is counted; a stored result is free
             response = respond({"success": True, "data": data})
             response.headers["Cache-Control"] = "no-store"
             return response
@@ -147,12 +160,21 @@ def create_research_blueprint(client: FinTrustClient | None = None):
         target = request.args.get("target_quarter", "")
         if not _TICKER.fullmatch(ticker) or not _QUARTER.fullmatch(target):
             return invalid("Invalid ticker or target_quarter.")
-        return forecast_job_proxy("POST", ticker + "/jobs", {"target_quarter": target})
+        visitor = client_ip(request.headers, request.remote_addr)
+        wait = max(any_request.retry_after(visitor), new_queries.retry_after(visitor))
+        if wait:
+            return too_many(wait, visitor)
+        any_request.hit(visitor)
+        return forecast_job_proxy("POST", ticker + "/jobs", {"target_quarter": target}, visitor)
 
     @blueprint.get("/api/research/risk/forecast/jobs/<job_id>")
     def read_forecast_job(job_id):
         if not re.fullmatch(r"[a-f0-9]{32}", job_id):
             return invalid("Invalid job id.")
+        visitor = client_ip(request.headers, request.remote_addr)
+        if any_request.retry_after(visitor):
+            return too_many(any_request.retry_after(visitor), visitor)
+        any_request.hit(visitor)
         return forecast_job_proxy("GET", "jobs/" + job_id)
 
     @blueprint.post("/api/research/risk/forecast/jobs/<job_id>/cancel")

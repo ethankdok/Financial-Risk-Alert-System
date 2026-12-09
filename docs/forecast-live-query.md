@@ -14,3 +14,5 @@ Runtime needs FINTRUST_RISK_EXPORT_DIR (writable, containing both original model
 
 Member page reads stored forecasts and offers a link to initiate a fresh company query instead of automatically starting bulk downloads. Source URLs in the present export are annual announcement listing links, not individual announcement URLs. Never invent detail links.
 
+
+Deployment steps, environment variables and the post-deploy check: docs/forecast-deploy.md.

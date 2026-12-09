@@ -37,8 +37,12 @@ NOTE = ("index = position of the model score among the out-of-fold scores of the
         "sample). Relative early-warning signal, not a probability, not a market-wide percentile.")
 
 
+_MODEL_CACHE: dict = {}
+
+
 def load_models(export_dir: Path):
-    """Both model files; models exported with `python -m scripts.export_model` before the fix were pickled as __main__.Bundle."""
+    """Both model files; models exported with `python -m scripts.export_model` before the fix were pickled as __main__.Bundle.
+    Loaded once per file version (path, size, mtime): a web service scores many companies without re-reading the joblib files."""
     import joblib
     import __main__
     if not hasattr(__main__, "Bundle"):
@@ -47,7 +51,11 @@ def load_models(export_dir: Path):
     for key in ("headline", "content"):
         f = export_dir / f"model_{key}.joblib"
         if f.is_file():
-            out[key] = joblib.load(f)["bundle"]
+            st = f.stat()
+            token = (str(f.resolve()), st.st_size, st.st_mtime_ns)
+            if _MODEL_CACHE.get(key, (None,))[0] != token:
+                _MODEL_CACHE[key] = (token, joblib.load(f)["bundle"])
+            out[key] = _MODEL_CACHE[key][1]
     if not out:
         raise FileNotFoundError(f"no model_*.joblib in {export_dir}; run scripts.export_model first")
     return out
@@ -179,16 +187,11 @@ class LiveScoreError(RuntimeError):
     """MOPS could not be reached or the download failed. Nothing was stored, so a retry starts clean."""
 
 
-def stored_record(export_dir: Path, ticker: str, target: str, max_age_hours: float = 24.0, now=None):
-    """The stored forecast row of (ticker, target) when it was generated less than max_age_hours ago, else None."""
-    f = export_dir / "forecast_scores.json"
-    if not f.is_file():
-        return None
+def young_enough(row, max_age_hours: float, now=None):
+    """`row` when its generated_at is less than max_age_hours old, else None."""
     try:
-        rows = json.loads(f.read_text(encoding="utf-8")).get("scores", [])
-        row = next(r for r in rows if r.get("ticker") == ticker and r.get("target_quarter") == target)
         made = dt.datetime.fromisoformat(row["generated_at"])
-    except (ValueError, KeyError, StopIteration, OSError):
+    except (ValueError, KeyError, TypeError):
         return None
     now = now or dt.datetime.now(tm.TZ)
     if made.tzinfo is None:
@@ -196,8 +199,35 @@ def stored_record(export_dir: Path, ticker: str, target: str, max_age_hours: flo
     return row if dt.timedelta(0) <= now - made < dt.timedelta(hours=max_age_hours) else None
 
 
+class FileStore:
+    """Forecast records in <export_dir>/forecast_scores.json. Any object with get(ticker, target) -> dict | None and
+    put(record) can replace it (the web service uses Firestore, see scripts/forecast_store.py)."""
+
+    def __init__(self, export_dir: Path):
+        self.export_dir = Path(export_dir)
+
+    def get(self, ticker: str, target: str):
+        f = self.export_dir / "forecast_scores.json"
+        if not f.is_file():
+            return None
+        try:
+            rows = json.loads(f.read_text(encoding="utf-8")).get("scores", [])
+            return next(r for r in rows if r.get("ticker") == ticker and r.get("target_quarter") == target)
+        except (ValueError, StopIteration, OSError):
+            return None
+
+    def put(self, record: dict):
+        save(self.export_dir, [record], record["target_quarter"])
+
+
+def stored_record(export_dir: Path, ticker: str, target: str, max_age_hours: float = 24.0, now=None):
+    """The stored forecast row of (ticker, target) when it was generated less than max_age_hours ago, else None."""
+    row = FileStore(export_dir).get(ticker, target)
+    return young_enough(row, max_age_hours, now) if row else None
+
+
 def score_company(ticker: str, target: str, fresh: Path, export_dir: Path, *, max_age_hours: float = 24.0, delay: float = 2.0,
-                  months: int = 24, on_stage=None, fetcher=None):
+                  months: int = 24, on_stage=None, fetcher=None, store=None):
     """One company, on demand. Returns (record, from_store). on_stage(name) is called with 'cached' | 'fetching' | 'scoring' |
     'saving' so a caller can show real progress. The record is the same one the batch run writes; a stored record younger than
     max_age_hours is returned as it is, nothing is downloaded or scored again."""
@@ -206,8 +236,10 @@ def score_company(ticker: str, target: str, fresh: Path, export_dir: Path, *, ma
     if not TARGET.match(target):
         raise ValueError("target must look like 2027Q1")
     stage = on_stage or (lambda name: None)
+    store = store or FileStore(export_dir)
     with _FETCH_LOCK:
-        row = stored_record(export_dir, ticker, target, max_age_hours)  # looked up inside the lock: a request that waited reuses its result
+        found = store.get(ticker, target)  # looked up inside the lock: a request that waited reuses its result
+        row = young_enough(found, max_age_hours) if found else None
         if row is not None:
             stage("cached")
             return row, True
@@ -219,7 +251,7 @@ def score_company(ticker: str, target: str, fresh: Path, export_dir: Path, *, ma
         stage("scoring")
         rec, = score_live(fresh, export_dir, [ticker], target, dt.datetime.now(tm.TZ).date(), months)
         stage("saving")
-        save(export_dir, [rec], target)
+        store.put(rec)
         return rec, False
 
 

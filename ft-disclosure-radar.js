@@ -57,7 +57,7 @@ async function liveCompany(ticker,target,controller){
    if(signal.aborted)throw new DOMException("Cancelled","AbortError");
    if(stages[job.stage])window.FTProcessing?.update(t(...stages[job.stage]),token);
    if(Date.now()-start>180000){stop();throw Error("timeout");}
-   await new Promise(resolve=>setTimeout(resolve,250));
+   await new Promise(resolve=>setTimeout(resolve,1000));
    if(signal.aborted)throw new DOMException("Cancelled","AbortError");
    job=await request("forecast/jobs/"+job.job_id,signal);
   }
@@ -156,7 +156,7 @@ async function load(ticker,period,name){
   const d=mode==="prospective"?await liveCompany(ticker,nextQuarter(),controller):await company(ticker,controller.signal,mode);if(id!==generation)return;lastData=d;
   updateQuarter(mode==="prospective"?nextQuarter():period);
   request("model-card",controller.signal).then(x=>{if(id===generation){card=x;renderCard(root,x);}}).catch(()=>{if(id===generation)renderCard(root,{});});
- }catch(e){if(id!==generation)return;if(e.name==="AbortError"){status(t("已取消本次查詢","Query cancelled"),true);return;}status(e.status===503?(mode==="prospective"?(e.detail||t("目前無法取得公告資料，請稍後再試","Disclosures temporarily unavailable. Try again.")):t("模型尚未匯出","Model not exported")):e.status===404?(mode==="prospective"?t("這家公司尚無未來季度預警資料","No future-quarter warning data"):t("研究樣本中沒有這家公司的預警資料","No warning data for this company in the research sample")):e.message==="contract"?t("預警資料格式尚未更新","Warning data format needs updating"):t("暫時無法讀取預警資料","Could not load warning data"),mode==="prospective"||![404,503].includes(e.status));}
+ }catch(e){if(id!==generation)return;if(e.name==="AbortError"){status(t("已取消本次查詢","Query cancelled"),true);return;}status(e.status===503?(mode==="prospective"?(e.detail||t("目前無法取得公告資料，請稍後再試","Disclosures temporarily unavailable. Try again.")):t("模型尚未匯出","Model not exported")):e.status===429?t("查詢次數過多，請稍後再試","Too many queries. Please try again shortly."):e.status===404?(mode==="prospective"?t("這家公司尚無未來季度預警資料","No future-quarter warning data"):t("研究樣本中沒有這家公司的預警資料","No warning data for this company in the research sample")):e.message==="contract"?t("預警資料格式尚未更新","Warning data format needs updating"):t("暫時無法讀取預警資料","Could not load warning data"),mode==="prospective"||![404,503].includes(e.status));}
 }
 function init(){
  root=document.getElementById("ft-disclosure-radar");if(!root)return;

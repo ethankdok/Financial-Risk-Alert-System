@@ -34,6 +34,15 @@ app = FastAPI(
     ),
 )
 
+
+@app.on_event("startup")
+def _sync_forecast_models() -> None:
+    """Fetch the private model files from Cloud Storage when FINTRUST_MODEL_BUCKET is set (see scripts/model_sync.py)."""
+    from scripts.model_sync import sync
+    from app.routers.risk_ranking import _dir
+    sync(_dir())
+
+
 allowed_origins = [
     origin.strip()
     for origin in os.getenv(
