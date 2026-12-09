@@ -11,11 +11,14 @@ so positives never get more body text than controls. ~2 s per request: 6,000 pag
     python research/fresh_downloader/fetch_details.py --probe 1806            # 1-4 requests, saves raw replies, prints verdict
     python research/fresh_downloader/fetch_details.py --per-sample 20 --max-jobs 300
 """
-import argparse, json, re
+import argparse, hashlib, json, re, sys
 from datetime import timedelta
 from pathlib import Path
 from bs4 import BeautifulSoup
-from download_fresh import Client, MOPS, qstart, read_csv, dump, sha, clean, soup_of
+from download_fresh import Client, MOPS, qstart, read_csv, dump, sha, clean, soup_of, CASES
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # fintrust_backend, for scripts.body_features
+from scripts.body_features import classify
 
 ONCLICK = {k: re.compile(k + r"\.value='([^']*)'") for k in ("seq_no", "spoke_time", "spoke_date", "co_id", "TYPEK")}
 BUSY = ("access denied", "captcha", "查詢過於頻繁", "拒絕存取", "系統忙碌", "請稍後再試", "the page cannot be accessed")
@@ -54,8 +57,17 @@ def parse_detail(raw, ident):
     return {"text": text}
 
 
-def pick(cohort, root, per_sample):
-    """Same rule for every sample: the latest in-window listing rows on/before cutoff. Dedup across samples."""
+def fetch_order(code):
+    """Case companies first, then controls in a fixed pseudo-random order, so that stopping at any point leaves a
+    uniform sample of controls over all industries instead of 'every company whose ticker starts with 1'."""
+    return (0 if code in CASES else 1, hashlib.md5(code.encode()).hexdigest())
+
+
+def pick(cohort, root, per_sample, skip_routine=False):
+    """Same rule for every sample: the latest in-window listing rows on/before cutoff (per_sample=0: all of them).
+    With skip_routine, rows whose 主旨 is a routine template (shareholder-meeting notice, monthly liquidity template,
+    investor call, dividend resolution, committee roster) are left out; generic headlines are always kept.
+    Dedup across samples."""
     want = {}
     for s in cohort:
         cutoff = qstart(s["target_quarter"]) - timedelta(days=1)
@@ -68,8 +80,10 @@ def pick(cohort, root, per_sample):
                     continue
                 d = f"{ident['spoke_date'][:4]}-{ident['spoke_date'][4:6]}-{ident['spoke_date'][6:]}"
                 if lo.isoformat() <= d <= cutoff.isoformat():
+                    if skip_routine and classify(r.get("title", ""), "")[1]:
+                        continue
                     rows.append((d + ident["spoke_time"], ident))
-        for _, ident in sorted(rows, key=lambda x: x[0], reverse=True)[:per_sample]:
+        for _, ident in sorted(rows, key=lambda x: x[0], reverse=True)[: (per_sample or None)]:
             want[(ident["co_id"], ident["spoke_date"], ident["spoke_time"], ident["seq_no"])] = ident
     return want
 
@@ -103,11 +117,12 @@ def main():
     a.add_argument("--out", default="fintrust_fresh")
     a.add_argument("--probe", metavar="CODE")
     a.add_argument("--step", default="2", help="detail request step value (use the one --probe reported OK)")
-    a.add_argument("--per-sample", type=int, default=20)
+    a.add_argument("--per-sample", type=int, default=20, help="0 = every in-window event")
+    a.add_argument("--non-routine", action="store_true", help="skip routine-template announcements (see body_features.ROUTINE)")
     a.add_argument("--max-jobs", type=int, default=0)
     a.add_argument("--delay", type=float, default=2)
     x = a.parse_args()
-    if x.delay < 1 or x.per_sample < 1 or x.max_jobs < 0:
+    if x.delay < 1 or x.per_sample < 0 or x.max_jobs < 0:
         a.error("invalid bounds")
     root = Path(x.out)
     c = Client(root, x.delay)
@@ -115,10 +130,11 @@ def main():
         if x.probe:
             probe(c, root, x.probe)
             return
-        want = pick(read_csv(root / "cohort.csv"), root, x.per_sample)
+        want = pick(read_csv(root / "cohort.csv"), root, x.per_sample, x.non_routine)
         print("detail pages planned", len(want), flush=True)
         n = 0
-        for (code, d, t, seq), ident in sorted(want.items()):
+        for (code, d, t, seq), ident in sorted(sorted(want.items(), key=lambda kv: (kv[0][1] + kv[0][2], kv[0][3]), reverse=True),
+                                                key=lambda kv: fetch_order(kv[0][0])):  # stable: newest first inside a company
             key = f"detail:{code}:{d}:{t}:{seq}"
             dest = root / "details" / code / f"{d}{t}_{seq}.json"
             if dest.exists():

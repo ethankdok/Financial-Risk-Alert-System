@@ -57,3 +57,23 @@ class Test(unittest.TestCase):
   with self.assertRaises(NoRecord):mops_parse('<html>公開資訊觀測站 資料庫中查無需求資料</html>'.encode(),'6672',2017)
   self.assertIn('致伸',soup_of('<html><meta charset="big5">本資料由 4915 致伸 公司提供</html>'.encode('utf-8')).get_text())
 if __name__=='__main__':unittest.main()
+
+
+import tempfile, fetch_details as fd
+class TestFetchDetails(unittest.TestCase):
+ def test_pick_skips_routine_and_orders_cases_first(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d)
+   def row(title,date,seq):
+    raw=f"seq_no.value='{seq}';spoke_time.value='100000';spoke_date.value='{date}';co_id.value='CODE';TYPEK.value='sii';"
+    return dict(title=title,raw_row=raw)
+   for code in ('8084','2330'):
+    (root/'events'/code).mkdir(parents=True)
+    rows=[row('公告本公司董事會決議召開109年度股東常會事宜','20200301',1),row('公告本公司為子公司背書保證','20200302',2),row('董事會決議事項','20200303',3)]
+    for r in rows:r['raw_row']=r['raw_row'].replace('CODE',code)
+    (root/'events'/code/'2020.json').write_text(json.dumps(rows,ensure_ascii=False),encoding='utf-8')
+   cohort=[{'ticker':'2330','target_quarter':'2020Q4'},{'ticker':'8084','target_quarter':'2020Q4'}]
+   allrows=fd.pick(cohort,root,0,False);nonroutine=fd.pick(cohort,root,0,True)
+   self.assertEqual(len(allrows),6);self.assertEqual(len(nonroutine),4)
+   self.assertEqual(len(fd.pick(cohort,root,1,False)),2)
+  self.assertEqual(sorted(['2330','8084'],key=fd.fetch_order)[0],'8084')

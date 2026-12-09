@@ -27,6 +27,7 @@ import numpy as np
 
 from app.services import temporal_research_pipeline as p
 from app.services import temporal_text_features as t
+from scripts.body_features import body_asof
 from scripts.gdelt_features import gdelt_asof, load_gdelt
 from scripts.temporal_backfill import quarter_cutoff
 
@@ -189,6 +190,7 @@ def sample_row(s, events, fin, status, months=24, sources=("mops",), gdelt=None)
         row.update({f"w{days}_{k}": a[k] for k in t.FIELDS}, **{f"w{days}_n": len(w)})
         c = Counter(x for e in w for x in e["topics"])
         row.update({f"w{days}_topic_{k}": c[k] for k in TOPICS})
+    row.update(body_asof(ev, cutoff))
     row.update(financial_asof(fin.get(s["ticker"], []), cutoff))
     if gdelt is not None:  # numeric tone only; never changes eligibility, which stays decided by MOPS coverage
         row.update(gdelt_asof(gdelt.get(s["ticker"], []), cutoff, months))
@@ -255,7 +257,7 @@ def metrics(y, prob, thr=0.5):
                 positives=int(y.sum()), n=len(y), confusion_matrix=confusion_matrix(y, pred, labels=[0, 1]).tolist())
 
 
-def fold_report(y, score, groups, seed=42, n_boot=2000, n_perm=2000):
+def fold_report(y, score, groups, seed=42, n_boot=1000, n_perm=1000):
     """Scores from different leave-one-industry-out folds are not comparable, so pooling them (the old way) can even
     give a majority-class dummy a ROC-AUC far from 0.5. Here every industry fold is scored alone: how high does the
     positive rank among its own same-industry controls? Folds are then averaged, with a bootstrap CI over folds and a
@@ -267,7 +269,9 @@ def fold_report(y, score, groups, seed=42, n_boot=2000, n_perm=2000):
     for g in sorted(set(groups)):
         i = groups == g
         if y[i].sum() > 0 and (1 - y[i]).sum() > 0:
-            folds.append(dict(group=str(g), n=int(i.sum()), positives=int(y[i].sum()), roc_auc=float(roc_auc_score(y[i], score[i])),
+            rk = rankdata(-score[i], method="average")  # 1 = highest risk score in this industry
+            folds.append(dict(group=str(g), n=int(i.sum()), positives=int(y[i].sum()), best_positive_rank=float(rk[y[i] == 1].min()),
+                              roc_auc=float(roc_auc_score(y[i], score[i])),
                               pr_auc=float(average_precision_score(y[i], score[i])), base_rate=float(y[i].mean())))
     if not folds:
         return {"folds": [], "note": "no fold has both classes"}
@@ -324,6 +328,18 @@ def evaluate(rows, ev_by_sample, seed=42):
     mat = lambda cols: np.array([[num(r[c]) for c in cols] for r in use])
     gd_cols = [c for c in use[0] if c.startswith("gd_") and c != "gd_total_n"]
     sets = {"text_event": (mat(txt_cols), False), "text_event_cluster": (mat(txt_cols), True)}
+    # Confound check: does plain announcement volume (company size / activity) already explain the ranking?
+    act_cols = [c for c in use[0] if re.fullmatch(r"w\d+_n", c)]
+    if act_cols:
+        sets["activity_only"] = (mat(act_cols), False)
+    bd_all = [c for c in use[0] if c.startswith("bd_")]
+    bd_tax = [c for c in bd_all if re.search(r"_cat_|_nonroutine|burst", c) and re.search(r"w(90|365)_|burst", c)]
+    bd_txt = [c for c in bd_all if c not in bd_tax]
+    if bd_all and np.isfinite(mat(bd_all)).any():
+        sets["body_event_types"] = (mat(bd_tax), False)
+        sets["body_tone_amount_drift"] = (mat(bd_txt), False)
+        sets["body_all"] = (mat(bd_all), False)
+        sets["text_event+body_all"] = (np.c_[mat(txt_cols), mat(bd_all)], False)
     if gd_cols and np.isfinite(mat(gd_cols)).any():
         sets["gdelt_tone"] = (mat(gd_cols), False)
         sets["text_event+gdelt_tone"] = (np.c_[mat(txt_cols), mat(gd_cols)], False)
@@ -334,6 +350,14 @@ def evaluate(rows, ev_by_sample, seed=42):
               "logreg_l2": LogisticRegression(C=.2, class_weight="balanced", max_iter=2000),
               "svm_linear": SVC(C=.5, kernel="linear", class_weight="balanced"),
               "random_forest": RandomForestClassifier(200, max_depth=3, min_samples_leaf=2, class_weight="balanced", random_state=seed)}
+    try:
+        from xgboost import XGBClassifier
+        pos_w = float((y == 0).sum() / max(y.sum(), 1))
+        models["xgboost"] = XGBClassifier(n_estimators=200, max_depth=2, learning_rate=0.05, subsample=.8, colsample_bytree=.8,
+                                          min_child_weight=1, scale_pos_weight=pos_w, random_state=seed, eval_metric="logloss",
+                                          n_jobs=1, verbosity=0)
+    except ImportError:
+        pass  # optional dependency; reported in run_config
     out = {"groups": sorted(ok), "n": len(y), "positives": int(y.sum()), "imbalance": "class_weight only (SMOTE not used)", "results": {}}
     preds = []
     out["_predictions"] = preds
@@ -368,6 +392,14 @@ def evaluate(rows, ev_by_sample, seed=42):
 
 
 # ----------------------------------------------------------------------------- driver
+def _xgb_version():
+    try:
+        import xgboost
+        return xgboost.__version__
+    except ImportError:
+        return "not installed, model skipped"
+
+
 def write_csv(path, rows):
     if not rows:
         return
@@ -410,7 +442,8 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
                   caveats=["MOPS rows are headlines only; observed counts are lower bounds.",
                            "Controls are provisional zeros; Y labels of controls are not verified.",
                            "Financial columns use statutory-deadline availability, not verified filed_at.",
-                           "GDELT columns (gd_*) are numeric tone of English-organisation-name matches; counts are lower bounds."])
+                           "GDELT columns (gd_*) are numeric tone of English-organisation-name matches; counts are lower bounds.",
+                           "Body features (bd_*) use a body only where fetch_details.py has fetched it; bd_w*_body_share reports coverage."])
     sup = report["supervised"]
     write_csv(out / "predictions.csv", sup.pop("_predictions", []) if isinstance(sup, dict) else [])
     import platform, sklearn, scipy, datetime as _dt
@@ -419,7 +452,8 @@ def run(cohort, events, status, fin, out: Path, months=24, sources=("mops",), gd
         imbalance="class_weight=balanced; SMOTE not used", validation="leave-one-industry-out, scored per fold",
         python=platform.python_version(), numpy=np.__version__, sklearn=sklearn.__version__, scipy=scipy.__version__,
         models=dict(logreg_l2="LogisticRegression(C=.2,class_weight=balanced)", svm_linear="SVC(C=.5,linear,class_weight=balanced)",
-                    random_forest="RandomForest(200,max_depth=3,min_samples_leaf=2,class_weight=balanced)", dummy_prior="prior")),
+                    random_forest="RandomForest(200,max_depth=3,min_samples_leaf=2,class_weight=balanced)", dummy_prior="prior",
+                    xgboost=("XGBClassifier(200 trees,max_depth=2,lr=.05,scale_pos_weight=neg/pos) " + _xgb_version()))),
         ensure_ascii=False, indent=2), encoding="utf-8")
     write_csv(out / "samples_features.csv", rows)
     write_csv(out / "panel_monthly.csv", panel)
