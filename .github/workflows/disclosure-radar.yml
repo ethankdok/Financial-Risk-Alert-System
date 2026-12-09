@@ -1,0 +1,21 @@
+name: Disclosure radar contract and mobile
+on:
+  push:
+    branches: [feature/fintrust-disclosure-radar-20261210]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install Flask playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: node --check ft-disclosure-radar.js && node --check ft-member-radar.js && node tests/ft_frontend_route_smoke.cjs
+      - run: python -m unittest discover -s tests -p 'test_disclosure_radar_proxy.py' -v
+      - run: python tests/disclosure_radar_browser.py
+      - run: git ls-files --error-unmatch financial-risk-forecast.html ft-disclosure-radar.js ft-disclosure-radar.css ft-member-radar.js member.html research_routes.py
