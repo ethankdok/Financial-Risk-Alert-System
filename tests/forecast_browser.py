@@ -10,7 +10,19 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 
 row={"ticker":"9001","target_quarter":"2027Q1","analysis_mode":"prospective","as_of":"2026-12-10","cutoff":"2026-12-10T05:41:38+08:00","preliminary":True,"seen_in_training":False,"eligible":True,"n_events":427,"headline":{"index":33.1,"level":"low","drivers":[{"feature":"w365_topic_financing","push":.001,"value":9}]},"content":None,"evidence":[{"title":"測試公告","published_at":"2026-11-26T15:51:56+08:00","source_url":"https://mops.twse.com.tw/"}]}
+
+# Deliberately unsorted synthetic features. Maximum 0.0015, 10% threshold 0.00015.
+def feature_fixture():
+    keys=["w365_topic_financing","w90_n","bd_w30_n_amounts","unknown_model_signal","w30_n","w365_risk_event_count","w90_topic_legal","w30_topic_related_party","w90_topic_financing","w365_n","w30_topic_legal","risk_event_count","w90_topic_revenue","w365_topic_investment","w180_n"]
+    boundary=.0015*.1
+    pushes=[.0015,-.0009,.0012,-.0008,.0007,-.0006,.0005,-.0004,.0003,-.0002,boundary,-boundary,.00014,-.0001,0]
+    rows=[dict(feature=k,value=None if i==2 else i+1,typical=None if i==3 else i+2,push=p,importance=1-i/20) for i,(k,p) in enumerate(zip(keys,pushes))]
+    return list(reversed(rows))
+
+row["headline"]["features"]=feature_fixture()
 historical={"ticker":"9001","target_quarter":"2021Q4","cutoff":"2021-09-30T23:59:59+08:00","headline":{"index":93.4,"level":"elevated","drivers":[]},"content":{"index":97.6,"level":"high","drivers":[]}}
+historical["headline"]["features"]=feature_fixture()
+historical["content"]["features"]=[dict(feature="bd_w90_n_amounts",value=4,typical=2,push=-.00009,importance=.8)]
 server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
 Thread(target=server.serve_forever,daemon=True).start()
 base=f"http://127.0.0.1:{server.server_port}"
@@ -36,6 +48,8 @@ def main():
                 data={"job_id":"a"*32,"status":"running","stage":"fetching" if n<5 else "scoring" if n<9 else "saving"}
                 if n>=12:data={"status":"completed","record":{**row,"ticker":"9005"},"from_store":False}
                 return r.fulfill(json={"success":True,"data":data})
+            if "/api/research/risk/forecast/9006" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":{**row,"ticker":"9006","headline":{k:v for k,v in row["headline"].items() if k!="features"}},"from_store":True}})
+            if "/api/research/risk/forecast/9007" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":{**row,"ticker":"9007","headline":{**row["headline"],"features":[dict(feature="w30_n",value=1,typical=2,push=.0001,importance=1),dict(feature="w90_n",value=2,typical=1,push=-.00001,importance=.5)]}},"from_store":True}})
             if "/api/research/risk/forecast/9001" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":row,"from_store":True}})
             if "/api/research/risk/forecast/9002" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":{**row,"ticker":"9002","eligible":False,"headline":None,"reason":"incomplete"}}})
             if "/api/research/risk/forecast/9003" in u:return r.fulfill(json={"success":True,"data":{"status":"completed","record":{**row,"ticker":"9003","seen_in_training":True}}})
@@ -51,6 +65,28 @@ def main():
         assert page.locator(".radar-level").all_text_contents()==["未見明顯異常訊號"]
         assert page.get_by_text("截至 2026-12-10 的初步預警").count()==1
         assert page.locator(".radar-secondary").count()==0
+        details=page.locator(".radar-feature-details")
+        assert details.count()==1 and details.get_attribute("open") is None
+        details.locator("summary").click()
+        assert details.locator(".radar-feature-item").count()==12
+        assert details.locator('[data-feature="bd_w30_n_amounts"]').get_by_text("公告內文",exact=True).count()==1
+        assert "—" in details.locator('[data-feature="bd_w30_n_amounts"]').inner_text()
+        assert "—" in details.locator('[data-feature="unknown_model_signal"]').inner_text()
+        assert details.locator('[data-feature="unknown_model_signal"]').get_by_text("unknown_model_signal",exact=True).count()==1
+        assert details.locator(".radar-feature-group-title").all_text_contents()==["近 30 天","近 90 天","近 365 天","其他"]
+        assert details.locator('[data-feature="w30_topic_legal"] .radar-feature-raises').count()==1
+        assert details.locator('[data-feature="risk_event_count"] .radar-feature-lowers').count()==1
+        assert details.locator(".radar-feature-minor").count()==0
+        details.get_by_role("button",name="顯示全部 15 個特徵").click()
+        assert details.locator(".radar-feature-item").count()==15
+        assert details.locator(".radar-feature-minor").count()==3
+        details.get_by_label("只看有影響的").check()
+        assert details.locator(".radar-feature-item").count()==12 and details.locator(".radar-feature-minor").count()==0
+        details.get_by_label("只看有影響的").uncheck()
+        assert details.locator(".radar-feature-item").count()==15
+        details.get_by_role("button",name="收合至前 12 個特徵").click()
+        assert details.locator(".radar-feature-item").count()==12
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         page.get_by_text("詳細資料",exact=True).click()
         assert page.get_by_text("排名位置：33.1 / 100").is_visible()
         page.get_by_text("資料來源與擷取紀錄",exact=True).click()
@@ -60,8 +96,26 @@ def main():
         page.select_option("#ft-radar-mode","historical_backtest")
         page.wait_for_function("document.querySelector('.radar-level')?.textContent==='需留意'")
         assert page.locator(".radar-level").all_text_contents()==["需留意","高度留意"]
+        details=page.locator(".radar-feature-details")
+        details.locator("summary").click()
+        details.locator("select").select_option("content")
+        assert details.locator('[data-feature="bd_w90_n_amounts"] .radar-feature-minor').count()==1
+        details.get_by_label("只看有影響的").check()
+        assert details.locator(".radar-feature-item").count()==0
+        details.get_by_label("只看有影響的").uncheck()
+        details.locator("select").select_option("headline")
+        assert details.locator(".radar-feature-minor").count()==0
         page.select_option("#ft-radar-mode","prospective")
         page.wait_for_function("document.querySelector('.radar-level')?.textContent==='未見明顯異常訊號'")
+        page.goto(base+"/financial-risk-forecast.html?ticker=9006")
+        page.locator(".radar-level").first.wait_for()
+        assert page.locator(".radar-feature-details").count()==0
+        page.goto(base+"/financial-risk-forecast.html?ticker=9007")
+        page.locator(".radar-level").first.wait_for()
+        details=page.locator(".radar-feature-details")
+        details.locator("summary").click()
+        assert details.locator(".radar-feature-raises").count()==1 and details.locator(".radar-feature-lowers").count()==1
+        print("PASS relative thresholds, top 12, all, nulls, unknown names, independent model maximum, near-zero and old exports")
         for ticker,word in [("9002","資料尚未符合分析條件"),("9003","此公司曾納入模型訓練"),("9004","這家公司尚無未來季度預警資料")]:
             page.goto(base+"/financial-risk-forecast.html?ticker="+ticker)
             page.get_by_text(word,exact=False).first.wait_for()

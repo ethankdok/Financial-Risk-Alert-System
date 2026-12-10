@@ -95,6 +95,80 @@ function driverPanel(model){
  for(const d of drivers){const row=el("div",null,"radar-driver");const label=el("span",featureName(d.feature));if(Number.isFinite(d.value))label.append(el("small",t("特徵值：","Feature value: ")+fmt(d.value),"radar-driver-value"));row.append(label);const track=el("div",null,"radar-track"),bar=el("i");bar.style.width=100*d.push/max+"%";track.append(bar);row.append(track);p.append(row);}
  return p;
 }
+
+/* Presentation only: classify within the full feature array of each model. */
+function featureEffect(push,max){
+ if(max<0.0001)return "minor";
+ const threshold=max*0.1;
+ return push>=threshold?"raises":push<=-threshold?"lowers":"minor";
+}
+function featureDetails(row){
+ const models=[["headline",row.headline,t("重大訊息標題模型","Disclosure headline model")],["content",row.content,t("公告內文模型","Disclosure body model")]]
+  .map(([key,model,label])=>{
+   const items=Array.isArray(model?.features)?model.features.filter(f=>f&&typeof f.feature==="string"&&f.feature.length>0&&Number.isFinite(f.push)).slice().sort((a,b)=>Math.abs(b.push)-Math.abs(a.push)):[];
+   return {key,label,items,max:items.length?Math.abs(items[0].push):0};
+  }).filter(m=>m.items.length);
+ if(!models.length)return null;
+ const panel=accordion(t("特徵明細","Feature details"));panel.classList.add("radar-feature-details");
+ panel.appendContent(el("p",t("影響代表：把這個特徵換成一般水準後，預警指數會下降或上升多少。數值只用於研究驗證，供核對參考。","Effect indicates how much the warning index would decrease or increase if the feature were replaced with its typical value. Values are provided for research validation and reference."),"radar-feature-note"));
+ let model=models[0],all=false;
+ const controls=el("div",null,"radar-feature-controls");
+ const filterLabel=el("label",null,"radar-feature-filter"),filter=el("input");filter.type="checkbox";
+ filterLabel.append(filter,el("span",t("只看有影響的","Only meaningful effects")));
+ if(models.length>1){
+  const label=el("label",null,"radar-feature-model-select"),select=el("select",null,"ft-select");
+  label.append(el("span",t("模型","Model")));
+  for(const m of models){const option=el("option",m.label);option.value=m.key;select.append(option);}
+  select.addEventListener("change",()=>{model=models.find(m=>m.key===select.value)||models[0];all=false;draw();});
+  label.append(select);controls.append(label);
+ }else controls.append(el("span",model.label,"radar-feature-model-name"));
+ controls.append(filterLabel);panel.appendContent(controls);
+ const table=el("div",null,"radar-feature-table");table.setAttribute("role","table");table.setAttribute("aria-label",t("特徵明細","Feature details"));
+ const footer=el("div",null,"radar-feature-footer"),count=el("span",null,"radar-feature-count"),toggle=el("button",null,"ft-btn radar-feature-toggle");toggle.type="button";
+ count.setAttribute("role","status");footer.append(count,toggle);panel.appendContent(table,footer);
+ const captions=[t("特徵名稱","Feature"),t("本公司","This company"),t("一般水準","Typical"),t("影響","Effect")];
+ const groupKeys=["30","90","365","other"];
+ const groupTitle=k=>k==="other"?t("其他","Other"):t("近 "+k+" 天","Last "+k+" days");
+ const groupFor=f=>/^(?:bd_)?w(30|90|365)_/.exec(f.feature)?.[1]||"other";
+ const number=v=>Number.isFinite(v)?fmt(v):"—";
+ function draw(){
+  const eligible=filter.checked?model.items.filter(f=>featureEffect(f.push,model.max)!=="minor"):model.items;
+  const visible=all?eligible:eligible.slice(0,12);
+  table.replaceChildren();
+  if(visible.length){
+   const head=el("div",null,"radar-feature-row radar-feature-head");head.setAttribute("role","row");
+   for(const label of captions){const cell=el("div",label);cell.setAttribute("role","columnheader");head.append(cell);}table.append(head);
+   for(const key of groupKeys){
+    const features=visible.filter(f=>groupFor(f)===key);if(!features.length)continue;
+    const group=el("div",null,"radar-feature-group");group.setAttribute("role","rowgroup");
+    const groupRow=el("div",null,"radar-feature-group-row");groupRow.setAttribute("role","row");
+    const heading=el("div",groupTitle(key),"radar-feature-group-title");heading.setAttribute("role","cell");heading.setAttribute("aria-colspan","4");groupRow.append(heading);group.append(groupRow);
+    for(const f of features){
+     const line=el("div",null,"radar-feature-row radar-feature-item");line.setAttribute("role","row");line.dataset.feature=f.feature;
+     const name=el("div",featureName(f.feature),"radar-feature-name");name.setAttribute("role","cell");
+     if(f.feature.startsWith("bd_"))name.append(el("small",t("公告內文","Disclosure body"),"radar-feature-body-tag"));
+     const cell=(value,label,cls)=>{const n=el("div",null,cls);n.setAttribute("role","cell");n.append(el("span",label,"radar-feature-mobile-label"),el("span",value,"radar-feature-value"));return n;};
+     const type=featureEffect(f.push,model.max);
+     const effectText=type==="raises"?t("推高","Raises"):type==="lowers"?t("拉低","Lowers"):t("影響很小","Minor");
+     const effect=el("div",null,"radar-feature-effect radar-feature-"+type);effect.setAttribute("role","cell");effect.append(el("span",captions[3],"radar-feature-mobile-label"));
+     const sign=el("span",type==="raises"?"↑":type==="lowers"?"↓":"−","radar-feature-sign");sign.setAttribute("aria-hidden","true");
+     const effectLabel=el("span",null,"radar-feature-effect-label");effectLabel.append(sign,el("span",effectText));effect.append(effectLabel);
+     if(model.max>=0.0001){const track=el("div",null,"radar-track radar-feature-track"),bar=el("i");track.setAttribute("aria-hidden","true");bar.style.width=(100*Math.abs(f.push)/model.max)+"%";track.append(bar);effect.append(track);}
+     line.append(name,cell(number(f.value),captions[1],"radar-feature-number"),cell(number(f.typical),captions[2],"radar-feature-number"),effect);
+     group.append(line);
+    }
+    table.append(group);
+   }
+  }else table.append(el("p",t("目前沒有符合篩選條件的特徵。","No features match this filter."),"radar-feature-empty"));
+  count.textContent=t("顯示 "+visible.length+" / "+eligible.length+" 個特徵","Showing "+visible.length+" / "+eligible.length+" features");
+  toggle.hidden=eligible.length<=12;toggle.setAttribute("aria-expanded",String(all));
+  toggle.textContent=all?t("收合至前 12 個特徵","Show top 12 features"):t("顯示全部 "+eligible.length+" 個特徵","Show all "+eligible.length+" features");
+ }
+ filter.addEventListener("change",draw);
+ toggle.addEventListener("click",()=>{all=!all;draw();});
+ draw();return panel;
+}
+
 function accordion(title){const d=el("details",null,"radar-panel radar-collapse ft-accordion");d.append(el("summary",title));const body=el("div",null,"ft-accordion-body");d.append(body);d.appendContent=(...nodes)=>body.append(...nodes);return d;}
 function cardPanel(){
  const d=accordion(t("預警等級如何判定？","How is this warning index calculated?"));
@@ -132,7 +206,7 @@ function render(row){
  const input=document.getElementById("ft-radar-company");if(input)input.value=lastTicker+(name&&name!==lastTicker?" "+name:"");
  const meta=el("div",null,"radar-meta");meta.append(el("strong",[lastTicker,name&&name!==lastTicker?name:"",row.target_quarter].filter(Boolean).join(" · ")),el("span",t("資訊截止日：","Information cutoff: ")+row.cutoff.slice(0,10)+" "+t("（該季開始前）","(before quarter start)")));root.append(meta);
  const scope=el("p",mode==="prospective"?(row.preliminary?t("截至 "+row.as_of+" 的初步預警","Preliminary warning as of "+row.as_of):t("截至 "+row.as_of+" 的預警","Warning as of "+row.as_of)):t("資料範圍：研究樣本歷史回測","Scope: historical research backtest"),"radar-provisional");root.append(scope);
- if(canShow(row,mode)){root.append(...modelPanel(row.headline),driverPanel(row.headline));if(row.content)root.append(...modelPanel(row.content,true));}
+ if(canShow(row,mode)){root.append(...modelPanel(row.headline),driverPanel(row.headline));if(row.content)root.append(...modelPanel(row.content,true));const features=featureDetails(row);if(features)root.append(features);}
  else root.append(el("p",rowStatus(row,mode),"radar-state"));
  root.append(sourcePanel(row),cardPanel());
  if(card)renderCard(root,card);
