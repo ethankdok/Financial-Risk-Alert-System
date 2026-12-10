@@ -125,16 +125,21 @@ function featureDetails(row){
   label.append(select);controls.append(label);
  }else controls.append(el("span",model.label,"radar-feature-model-name"));
  controls.append(filterLabel);panel.appendContent(controls);
+ const missing=el("details",null,"radar-feature-missing");panel.appendContent(missing);
  const table=el("div",null,"radar-feature-table");table.setAttribute("role","table");table.setAttribute("aria-label",t("特徵明細","Feature details"));
  const footer=el("div",null,"radar-feature-footer"),count=el("span",null,"radar-feature-count"),toggle=el("button",null,"ft-btn radar-feature-toggle");toggle.type="button";
- count.setAttribute("role","status");footer.append(count,toggle);panel.appendContent(table,footer);
+ count.setAttribute("role","status");footer.append(count,toggle);panel.appendContent(table,footer,missing);
  const captions=[t("特徵名稱","Feature"),t("本公司","This company"),t("一般水準","Typical"),t("影響","Effect")];
  const groupKeys=["30","90","365","other"];
  const groupTitle=k=>k==="other"?t("其他","Other"):t("近 "+k+" 天","Last "+k+" days");
  const groupFor=f=>/^(?:bd_)?w(30|90|365)_/.exec(f.feature)?.[1]||"other";
  const number=v=>Number.isFinite(v)?fmt(v):"—";
  function draw(){
-  const eligible=filter.checked?model.items.filter(f=>featureEffect(f.push,model.max)!=="minor"):model.items;
+  const absent=model.items.filter(f=>f.value===null&&f.typical===null&&f.importance===0);
+  const present=model.items.filter(f=>!absent.includes(f));
+  missing.replaceChildren();missing.hidden=absent.length===0;missing.open=false;
+  if(absent.length){missing.append(el("summary",t("另有 "+absent.length+" 個欄位目前沒有資料",absent.length+" additional fields have no data")));const list=el("ul",null,"radar-feature-missing-list");for(const f of absent)list.append(el("li",featureName(f.feature)+" —"));missing.append(list);}
+  const eligible=filter.checked?present.filter(f=>featureEffect(f.push,model.max)!=="minor"):present;
   const visible=all?eligible:eligible.slice(0,12);
   table.replaceChildren();
   if(visible.length){
@@ -154,7 +159,7 @@ function featureDetails(row){
      const effectText=type==="raises"?t("推高","Raises"):type==="lowers"?t("拉低","Lowers"):t("影響很小","Minor");
      const effect=el("div",null,"radar-feature-effect radar-feature-"+type);effect.setAttribute("role","cell");effect.append(el("span",captions[3],"radar-feature-mobile-label"));
      const sign=el("span",type==="raises"?"↑":type==="lowers"?"↓":"−","radar-feature-sign");sign.setAttribute("aria-hidden","true");
-     const effectLabel=el("span",null,"radar-feature-effect-label");effectLabel.append(sign,el("span",effectText));effect.append(effectLabel);
+     const effectLabel=el("span",null,"radar-feature-effect-label");effectLabel.append(sign,el("span",effectText));effect.append(effectLabel);if(type==="minor"&&Number.isFinite(f.value)&&Number.isFinite(f.typical))effect.append(el("small",t("這項訊號目前影響接近一般水準","This signal has little effect relative to its typical value"),"radar-feature-explanation"));
      if(model.max>=0.0001){const track=el("div",null,"radar-track radar-feature-track"),bar=el("i");track.setAttribute("aria-hidden","true");bar.style.width=(100*Math.abs(f.push)/model.max)+"%";track.append(bar);effect.append(track);}
      line.append(name,cell(number(f.value),captions[1],"radar-feature-number"),cell(number(f.typical),captions[2],"radar-feature-number"),effect);
      group.append(line);
@@ -172,6 +177,55 @@ function featureDetails(row){
 }
 
 function accordion(title){const d=el("details",null,"radar-panel radar-collapse ft-accordion");d.append(el("summary",title));const body=el("div",null,"ft-accordion-body");d.append(body);d.appendContent=(...nodes)=>body.append(...nodes);return d;}
+
+function disclosureLink(url,label){
+ if(typeof url!=="string"||!url)return null;
+ try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return null;const link=el("a",label);link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";return link;}catch(_){return null;}
+}
+function semanticSignals(row){
+ const data=row.semantic;
+ if(!data||!Array.isArray(data.axes)||!data.axes.length)return null;
+ const threshold=Number.isFinite(data.threshold)&&data.threshold>=0&&data.threshold<=1?data.threshold:null;
+ const panel=accordion(t("語意訊號","Semantic signals"));panel.classList.add("radar-semantic");
+ panel.appendContent(el("p",t("比對近一年重大訊息標題與 8 類風險概念的語意相似度，僅用來說明，不影響預警指數。","Compares the semantic similarity of disclosure titles from the past year with eight risk concepts for explanation only; it does not affect the warning index."),"radar-semantic-note"));
+ if(data.axes.every(a=>a.n_close===0))panel.appendContent(el("p",t("近一年的公告中，沒有與這 8 類概念特別接近的標題。","No disclosure titles in the past year closely match these eight concepts."),"radar-semantic-empty"));
+ if(threshold!==null){const legend=el("div",null,"radar-semantic-legend");legend.append(el("span",null,"radar-semantic-legend-mark"),el("span",t("相似度門檻：","Similarity threshold: ")+threshold.toFixed(2)));panel.appendContent(legend);}
+ const list=el("div",null,"radar-semantic-list");
+ data.axes.forEach((axis,i)=>{
+  const entry=el("div",null,"radar-semantic-entry"),line=el("div",null,"radar-semantic-row");
+  line.append(el("span",t(axis.label_zh||axis.axis,axis.label_en||axis.axis),"radar-semantic-label"));
+  const similarity=axis.similarity_365,valid=Number.isFinite(similarity)&&similarity>=0&&similarity<=1;
+  const measure=el("div",null,"radar-semantic-measure");
+  if(valid){
+   const track=el("div",null,"radar-semantic-track"),bar=el("span",null,"radar-semantic-bar");
+   bar.style.width=(similarity*100)+"%";if(threshold!==null&&similarity>=threshold)bar.classList.add("is-close");
+   track.append(bar);
+   if(threshold!==null){const mark=el("span",null,"radar-semantic-mark");mark.style.left=(threshold*100)+"%";track.append(mark);}
+   track.setAttribute("aria-hidden","true");measure.append(track);
+  }
+  measure.append(el("span",valid?similarity.toFixed(2):"—","radar-semantic-value"));line.append(measure);
+  const tail=el("div",null,"radar-semantic-tail");
+  const count=Number.isInteger(axis.n_close)&&axis.n_close>0?axis.n_close:0;
+  if(count){
+   const button=el("button",null,"radar-semantic-toggle");button.type="button";
+   const label=el("span",t("相關公告","Related disclosures")),chevron=el("span","⌄","radar-semantic-chevron");chevron.setAttribute("aria-hidden","true");button.append(label,chevron);
+   const matches=el("div",null,"radar-semantic-matches");matches.id="radar-semantic-matches-"+i;matches.hidden=true;
+   button.setAttribute("aria-expanded","false");button.setAttribute("aria-controls",matches.id);
+   for(const m of (Array.isArray(axis.matches)?axis.matches.slice(0,3):[])){
+    const item=el("div",null,"radar-semantic-match");
+    item.append(el("span",m.title||"","radar-semantic-title"),el("time",typeof m.published_at==="string"?m.published_at.slice(0,10):"—"));
+    const link=disclosureLink(m.source_url,t("公開資訊觀測站","MOPS"));if(link)item.append(link);matches.append(item);
+   }
+   button.addEventListener("click",()=>{const open=button.getAttribute("aria-expanded")==="true";button.setAttribute("aria-expanded",String(!open));matches.hidden=open;});
+   tail.append(button);
+   if(count>3)tail.append(el("small",t("另有 "+(count-3)+" 則",(count-3)+" more"),"radar-semantic-more"));
+   line.append(tail);entry.append(line,matches);
+  }else{tail.append(el("span",t("無接近的公告","No close disclosures"),"radar-semantic-none"));line.append(tail);entry.append(line);}
+  list.append(entry);
+ });
+ panel.appendContent(list);return panel;
+}
+
 function cardPanel(){
  const d=accordion(t("預警等級如何判定？","How is this warning index calculated?"));
  d.appendContent(el("p",t("預警等級依研究驗證分數的相對位置判定，供查核參考。","Warning levels are based on relative validation scores and support further review.")),el("div",null,"radar-card-info"));
@@ -199,7 +253,18 @@ function sourcePanel(row){
  const a=el("a","公開資訊觀測站 MOPS ↗");a.href="https://mops.twse.com.tw/";a.target="_blank";a.rel="noopener noreferrer";d.appendContent(a);
  // The specified export has no article-level evidence. Only display exact records if provided.
  const records=Array.isArray(row.evidence)?row.evidence.filter(e=>{const at=e.published_at||e.published_date;return typeof at==="string"&&Number.isFinite(Date.parse(at))&&Date.parse(at)<=Date.parse(row.cutoff);}):[];
- if(records.length){const e=accordion(t("顯示最近 "+records.length+" 筆，共 "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" 筆","Showing "+records.length+" of "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" disclosures"));const list=el("div",null,"radar-source-list");for(const r of records){try{const u=new URL(r.source_url);if(u.protocol!=="https:"||u.username||u.password)continue;const link=el("a",t("MOPS 公告列表","MOPS disclosure list"));link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";const item=el("div",null,"radar-source");item.append(el("small",r.published_at||r.published_date||""),el("span",r.title||u.hostname),link);list.append(item);}catch(_){} }e.appendContent(list);d.appendContent(e);}
+ if(records.length){
+  const e=accordion(t("顯示最近 "+records.length+" 筆，共 "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" 筆","Showing "+records.length+" of "+(Number.isInteger(row.n_events)?row.n_events:records.length)+" disclosures"));
+  const list=el("div",null,"radar-source-list"),years=new Map();
+  for(const r of records){const year=(r.published_at||r.published_date).slice(0,4);if(!years.has(year))years.set(year,[]);years.get(year).push(r);}
+  for(const [year,items] of years){
+   const heading=el("h4",year,"radar-source-year");
+   const link=items.map(r=>disclosureLink(r.source_url,t("公開資訊觀測站年度列表","MOPS annual disclosure list"))).find(Boolean);
+   if(link)heading.append(link);list.append(heading);
+   for(const r of items){const item=el("div",null,"radar-source");item.append(el("small",r.published_at||r.published_date||""),el("span",r.title||""));list.append(item);}
+  }
+  e.appendContent(list);d.appendContent(e);
+ }
  return d;
 }
 function render(row){
@@ -208,7 +273,7 @@ function render(row){
  const input=document.getElementById("ft-radar-company");if(input)input.value=lastTicker+(name&&name!==lastTicker?" "+name:"");
  const meta=el("div",null,"radar-meta");meta.append(el("strong",[lastTicker,name&&name!==lastTicker?name:"",row.target_quarter].filter(Boolean).join(" · ")),el("span",t("資訊截止日：","Information cutoff: ")+row.cutoff.slice(0,10)+" "+t("（該季開始前）","(before quarter start)")));root.append(meta);
  const scope=el("p",mode==="prospective"?(row.preliminary?t("截至 "+row.as_of+" 的初步預警","Preliminary warning as of "+row.as_of):t("截至 "+row.as_of+" 的預警","Warning as of "+row.as_of)):t("資料範圍：研究樣本歷史回測","Scope: historical research backtest"),"radar-provisional");root.append(scope);
- if(canShow(row,mode)){root.append(...modelPanel(row.headline),driverPanel(row.headline));if(row.content)root.append(...modelPanel(row.content,true));const features=featureDetails(row);if(features)root.append(features);}
+ if(canShow(row,mode)){root.append(...modelPanel(row.headline),driverPanel(row.headline));if(row.content)root.append(...modelPanel(row.content,true));const features=featureDetails(row);if(features)root.append(features);const semantic=semanticSignals(row);if(semantic)root.append(semantic);}
  else root.append(el("p",rowStatus(row,mode),"radar-state"));
  root.append(sourcePanel(row),cardPanel());
  if(card)renderCard(root,card);
