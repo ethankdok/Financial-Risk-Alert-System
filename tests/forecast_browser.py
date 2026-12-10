@@ -83,7 +83,7 @@ def main():
         assert page.locator(".radar-secondary").count()==0
         details=page.locator(".radar-feature-details")
         assert details.count()==1 and details.get_attribute("open") is None
-        details.locator("summary").click()
+        details.locator(":scope > summary").click()
         assert details.locator(".radar-feature-item").count()==12
         assert details.locator('[data-feature="bd_w30_n_amounts"]').get_by_text("公告內文",exact=True).count()==1
         assert "—" in details.locator('[data-feature="bd_w30_n_amounts"]').inner_text()
@@ -114,7 +114,7 @@ def main():
         page.wait_for_function("document.querySelector('.radar-level')?.textContent==='需留意'")
         assert page.locator(".radar-level").all_text_contents()==["需留意","高度留意"]
         details=page.locator(".radar-feature-details")
-        details.locator("summary").click()
+        details.locator(":scope > summary").click()
         details.locator("select").select_option("content")
         assert details.locator('[data-feature="bd_w90_n_amounts"] .radar-feature-minor').count()==1
         details.get_by_label("只看有影響的").check()
@@ -130,7 +130,7 @@ def main():
         page.goto(base+"/financial-risk-forecast.html?ticker=9007")
         page.locator(".radar-level").first.wait_for()
         details=page.locator(".radar-feature-details")
-        details.locator("summary").click()
+        details.locator(":scope > summary").click()
         assert details.locator(".radar-feature-raises").count()==1 and details.locator(".radar-feature-lowers").count()==1
         print("PASS relative thresholds, top 12, all, nulls, unknown names, independent model maximum, near-zero and old exports")
         for ticker in ("9008","9010"):
@@ -145,7 +145,7 @@ def main():
         assert semantic.locator(".radar-semantic-toggle").count()==0
         assert semantic.locator(".radar-semantic-row").count()==8
         details=page.locator(".radar-feature-details")
-        details.locator("summary").click()
+        details.locator(":scope > summary").click()
         assert details.locator('[data-feature="missing_feature"]').count()==0
         details.locator(".radar-feature-missing summary").click()
         assert details.locator(".radar-feature-missing-list").inner_text()=="missing_feature —"

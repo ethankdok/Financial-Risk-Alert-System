@@ -114,7 +114,7 @@ def main():
             capture_section("#ft-disclosure-radar","result")
             details=page.locator(".radar-feature-details")
             if details.count():
-                details.locator("summary").click()
+                details.locator(":scope > summary").click()
                 checks["feature_default"]=no_overflow("feature_default")
                 assert details.locator(".radar-feature-item").count()==min(12,len(row["headline"]["features"]))
                 capture_section(".radar-feature-details","features")
@@ -133,7 +133,7 @@ def main():
                 if bars:assert max(bars)-min(bars)<=1,(width,bars)
                 checks["feature_columns"]=geometry[0]
                 capture_section(".radar-feature-details","features-all")
-                details.locator("summary").click()
+                details.locator(":scope > summary").click()
             semantic=page.locator(".radar-semantic")
             if semantic.count():
                 assert semantic.get_attribute("open") is None
