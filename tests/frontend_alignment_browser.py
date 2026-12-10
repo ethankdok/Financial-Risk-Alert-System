@@ -89,7 +89,7 @@ def main():
             geom=page.locator("#ft-disclosure-radar>details").evaluate_all("(els)=>els.map(e=>{let r=e.getBoundingClientRect(),s=e.querySelector('summary'),cs=getComputedStyle(s);return {x:r.x,w:r.width,p:parseFloat(cs.paddingLeft),right:parseFloat(cs.paddingRight)}})")
             assert len(geom)==(4 if row["headline"].get("features") else 3),(width,geom)
             assert all(abs(g["x"]-geom[0]["x"])<=1 and abs(g["w"]-geom[0]["w"])<=1 and g["p"]>=16 and abs(g["p"]-g["right"])<=1 for g in geom),(width,geom)
-            tracks=page.locator(".radar-track").evaluate_all("(els)=>els.map(e=>e.getBoundingClientRect().x)")
+            tracks=page.locator(".radar-driver .radar-track").evaluate_all("(els)=>els.map(e=>e.getBoundingClientRect().x)")
             assert max(tracks)-min(tracks)<=1,(width,tracks)
             checks={"forecast":no_overflow("forecast"),"search":{"input":b1,"button":b2},"accordion":geom}
             def capture_section(selector, name, include_header=False):

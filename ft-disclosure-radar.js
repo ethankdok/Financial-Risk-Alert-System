@@ -100,7 +100,9 @@ function driverPanel(model){
 function featureEffect(push,max){
  if(max<0.0001)return "minor";
  const threshold=max*0.1;
- return push>=threshold?"raises":push<=-threshold?"lowers":"minor";
+ // Tolerate floating-point rounding at the exact 10% boundary.
+ const boundary=threshold-Number.EPSILON*max;
+ return push>=boundary?"raises":push<=-boundary?"lowers":"minor";
 }
 function featureDetails(row){
  const models=[["headline",row.headline,t("重大訊息標題模型","Disclosure headline model")],["content",row.content,t("公告內文模型","Disclosure body model")]]

@@ -14,7 +14,7 @@ row={"ticker":"9001","target_quarter":"2027Q1","analysis_mode":"prospective","as
 # Deliberately unsorted synthetic features. Maximum 0.0015, 10% threshold 0.00015.
 def feature_fixture():
     keys=["w365_topic_financing","w90_n","bd_w30_n_amounts","unknown_model_signal","w30_n","w365_risk_event_count","w90_topic_legal","w30_topic_related_party","w90_topic_financing","w365_n","w30_topic_legal","risk_event_count","w90_topic_revenue","w365_topic_investment","w180_n"]
-    boundary=.0015*.1
+    boundary=.00015
     pushes=[.0015,-.0009,.0012,-.0008,.0007,-.0006,.0005,-.0004,.0003,-.0002,boundary,-boundary,.00014,-.0001,0]
     rows=[dict(feature=k,value=None if i==2 else i+1,typical=None if i==3 else i+2,push=p,importance=1-i/20) for i,(k,p) in enumerate(zip(keys,pushes))]
     return list(reversed(rows))
@@ -77,6 +77,7 @@ def main():
         assert details.locator('[data-feature="w30_topic_legal"] .radar-feature-raises').count()==1
         assert details.locator('[data-feature="risk_event_count"] .radar-feature-lowers').count()==1
         assert details.locator(".radar-feature-minor").count()==0
+        assert details.locator('[data-feature="w365_topic_financing"] .radar-feature-track i').evaluate("(e)=>parseFloat(e.style.width)")==100
         details.get_by_role("button",name="顯示全部 15 個特徵").click()
         assert details.locator(".radar-feature-item").count()==15
         assert details.locator(".radar-feature-minor").count()==3
