@@ -26,7 +26,8 @@ def http(method: str, url: str, timeout: float = 60.0):
             return e.code, None
 
 
-def run(base: str, stored: str | None, live: str | None, fetch=http, sleep=time.sleep, quarter: str | None = None, limit_s: float = 240.0):
+def run(base: str, stored: str | None, live: str | None, fetch=http, sleep=time.sleep, quarter: str | None = None, limit_s: float = 240.0,
+        require_semantic: bool = False):
     base = base.rstrip("/")
     api = base + "/api/research/risk/"
     results = []
@@ -38,10 +39,13 @@ def run(base: str, stored: str | None, live: str | None, fetch=http, sleep=time.
 
     st, body = fetch("GET", api + "model-card")
     check("model card", st == 200 and (body or {}).get("success") and "headline" in (body["data"].get("models") or {}), f"HTTP {st}")
+    has_semantic = lambda r: len(((r or {}).get("semantic") or {}).get("axes") or []) == 8
     if stored:
         st, body = fetch("GET", api + "forecast/" + stored)
         rows = ((body or {}).get("data") or {}).get("scores") or []
         check(f"stored forecast {stored}", st == 200 and rows and rows[0].get("headline"), f"HTTP {st}, {len(rows)} rows")
+        if require_semantic:  # the stored record was written with the semantic layer on (re-scored and re-seeded)
+            check(f"stored forecast {stored} has semantic signals", bool(rows) and has_semantic(rows[0]))
     if live:
         q = quarter or _next_quarter()
         st, body = fetch("POST", f"{api}forecast/{live}/jobs?target_quarter={q}")
@@ -63,6 +67,8 @@ def run(base: str, stored: str | None, live: str | None, fetch=http, sleep=time.
         if done:
             check(f"live record {live}", rec.get("ticker") == live and rec.get("target_quarter") == q and rec.get("analysis_mode") == "prospective" and "eligible" in rec,
                   f"eligible={rec.get('eligible')} level={(rec.get('headline') or {}).get('level')}")
+            if require_semantic and rec.get("eligible"):  # proves the encoder inside the Cloud Run image loaded and ran
+                check(f"live record {live} has semantic signals", has_semantic(rec), f"semantic={'null' if rec.get('semantic') is None else 'missing' if 'semantic' not in rec else 'present'}")
             st, body = fetch("GET", api + "forecast/" + live)
             check(f"{live} readable afterwards (stored)", st == 200, f"HTTP {st}")
     return results
@@ -80,8 +86,9 @@ def main():
     a.add_argument("base_url")
     a.add_argument("--stored", help="ticker that must already be stored, e.g. 2330")
     a.add_argument("--live", help="ticker to query live, a company that is not stored yet, e.g. 2327")
+    a.add_argument("--require-semantic", action="store_true", help="also require the semantic signals in the stored and in the live record")
     x = a.parse_args()
-    res = run(x.base_url, x.stored, x.live)
+    res = run(x.base_url, x.stored, x.live, require_semantic=x.require_semantic)
     sys.exit(0 if res and all(ok for _, ok in res) else 1)
 
 

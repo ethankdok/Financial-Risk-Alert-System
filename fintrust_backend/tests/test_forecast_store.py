@@ -188,3 +188,23 @@ def test_verify_script_passes_on_a_healthy_deployment_and_fails_when_mops_is_blo
         return 200, dict(success=True, data=dict(job_id="a" * 32, status="failed", message="目前無法取得公告資料，請稍後再試"))
     res = v.run("https://x", None, "9001", fetch=blocked, sleep=lambda s: None, quarter="2027Q1")
     assert not all(ok for _, ok in res)
+
+
+def test_verify_script_can_require_the_semantic_signals():
+    from scripts import verify_forecast_deploy as v
+    base = dict(ticker="9001", target_quarter="2027Q1", analysis_mode="prospective", eligible=True, headline=dict(level="low"))
+    sem = dict(axes=[dict(axis=str(i)) for i in range(8)])
+
+    def fake(rec):
+        def f(method, url, timeout=60.0):
+            if url.endswith("model-card"): return 200, dict(success=True, data=dict(models=dict(headline={})))
+            if "/jobs?" in url: return 200, dict(success=True, data=dict(job_id="a" * 32, status="queued", stage="queued"))
+            if "/forecast/jobs/" in url: return 200, dict(success=True, data=dict(job_id="a" * 32, status="completed", stage="saving", record=rec))
+            return 200, dict(success=True, data=dict(scores=[rec]))
+        return f
+    run = lambda rec, **k: v.run("https://x", "2330", "9001", fetch=fake(rec), sleep=lambda s: None, quarter="2027Q1", **k)
+    assert all(ok for _, ok in run(dict(base, semantic=sem), require_semantic=True))
+    assert all(ok for _, ok in run(base))  # not required: old records pass
+    for bad in (base, dict(base, semantic=None), dict(base, semantic=dict(axes=[]))):
+        res = run(bad, require_semantic=True)
+        assert not all(ok for _, ok in res) and any("semantic" in n for n, ok in res if not ok)
