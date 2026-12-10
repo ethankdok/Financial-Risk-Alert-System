@@ -10,7 +10,7 @@ def test_hash_encoder_run_produces_every_arm_with_new_columns(tmp_path):
     fresh.mkdir()
     _fresh(fresh)
     res = sa.run(fresh, "hash", n_boot=20, n_perm=20)
-    assert set(res["arms"]) == {"baseline", "+tone6", "+semantic", "+tone6+semantic", "tone6 only", "semantic only"}
+    assert set(res["arms"]) == {"baseline", "+tone6", "+semantic", "+tone6+semantic", "tone6 only", "semantic only", "activity only"}
     base, both = res["arms"]["baseline"], res["arms"]["+tone6+semantic"]
     assert both["n_columns"] == base["n_columns"] + 6 * len(sa.TONE_WINDOWS) + len(sa.ANCHORS) * len(sa.SEM_WINDOWS)
     assert all(a["macro_roc_auc"] is not None for a in res["arms"].values())

@@ -22,3 +22,5 @@ Flask>=3.0,<4.0
 requests>=2.32,<3
 beautifulsoup4>=4.12,<5
 xgboost>=2,<4
+# Semantic signals (explanation layer): ONNX sentence encoder, no torch. The model itself is baked into the image (Dockerfile.fastapi).
+fastembed>=0.4,<1.0

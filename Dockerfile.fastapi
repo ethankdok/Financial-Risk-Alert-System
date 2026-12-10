@@ -8,6 +8,12 @@ WORKDIR /app
 COPY fintrust_backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
+# 語意訊號: the Chinese sentence encoder is downloaded once at build time, so a Cloud Run instance never depends on Hugging Face at startup.
+# If the download fails the build fails (caught at staging), not the first customer request.
+ENV FASTEMBED_CACHE_PATH=/opt/fastembed \
+    FINTRUST_SEMANTIC=1
+RUN python -c "from fastembed import TextEmbedding; list(TextEmbedding(model_name='BAAI/bge-small-zh-v1.5', cache_dir='/opt/fastembed').embed(['測試']))"
+
 COPY fintrust_backend/app ./app
 COPY fintrust_backend/scripts ./scripts
 COPY fintrust_backend/research/fresh_downloader ./research/fresh_downloader

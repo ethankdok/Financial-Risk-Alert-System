@@ -17,7 +17,9 @@ is younger than max_age_hours, otherwise downloads the MOPS lists, scores, store
 Writes/updates <models>/forecast_scores.json (never risk_scores.json, which holds the historical back-test).
 Record fields: analysis_mode (prospective | historical_backtest), cutoff (ISO 8601, +08:00), generated_at, preliminary, seen_in_training,
 n_events, headline / content ({score, index, level, drivers}; null when the model cannot score the company), evidence (the
-announcements used: title, date, source_url, event_type, topics; no announcement body text).
+announcements used: title, date, source_url, event_type, topics; no announcement body text), semantic (only when FINTRUST_SEMANTIC is
+on: per risk concept the closest similarity of the announcement titles and the announcements close enough to show; explanation only,
+not a model input; null when the encoder could not be loaded).
 A company is scored only when every month of the window is covered by a complete MOPS download; otherwise the record says why
 and has no score. The content model needs fetched announcement bodies (scripts fetch_details) and is left out when there are none.
 The index is a relative position among the validation sample, not a probability and not a market-wide percentile.
@@ -28,6 +30,7 @@ import argparse, csv, datetime as dt, importlib.util, json, os, re, sys, threadi
 from pathlib import Path
 
 from scripts import export_model as em
+from scripts import semantic_signals as ss
 from scripts import temporal_mining as tm
 from scripts.temporal_backfill import quarter_cutoff
 
@@ -71,7 +74,8 @@ def cutoff_for(target: str, as_of):
 
 
 def score_live(fresh: Path, export_dir: Path, tickers, target: str, as_of: dt.date | None = None, months: int = 24,
-               body_cap: int = 15, financials=None):
+               body_cap: int = 15, financials=None, semantic=None):
+    """semantic: None = the process-wide engine when FINTRUST_SEMANTIC is on (else no `semantic` key); False = never; or an Engine."""
     if not TARGET.match(target):
         raise ValueError("target must look like 2027Q1")
     if not (fresh / "cohort.csv").exists():  # load_fresh reads it; a live folder has no labels, only the companies asked for
@@ -82,6 +86,8 @@ def score_live(fresh: Path, export_dir: Path, tickers, target: str, as_of: dt.da
     card = json.loads((export_dir / "model_card.json").read_text(encoding="utf-8"))
     trained = {r["ticker"] for r in json.loads((export_dir / "risk_scores.json").read_text(encoding="utf-8"))["scores"]}
     cutoff, preliminary = cutoff_for(target, as_of)
+    engine = None if semantic is False else (semantic or ss.default_engine())
+    want_semantic = semantic is not False and (semantic is not None or ss.enabled())
     records = []
     generated = dt.datetime.now(tm.TZ).isoformat(timespec="seconds")
     for tk in tickers:
@@ -96,6 +102,8 @@ def score_live(fresh: Path, export_dir: Path, tickers, target: str, as_of: dt.da
                              "MOPS download incomplete for: " + (row["coverage_blockers"] or "unknown"))
             records.append(rec)
             continue
+        if want_semantic:  # explanation only, never a model input; None when the encoder could not be loaded
+            rec["semantic"] = ss.signals(ev, cutoff, engine) if engine else None
         doc = " ".join(tm.clean_title(e) for e in ev)
         for key, bundle in models.items():
             if key == "content" and row.get("bd_n_bodies", 0) < 1:
@@ -241,6 +249,8 @@ def score_company(ticker: str, target: str, fresh: Path, export_dir: Path, *, ma
     with _FETCH_LOCK:
         found = store.get(ticker, target)  # looked up inside the lock: a request that waited reuses its result
         row = young_enough(found, max_age_hours) if found else None
+        if row is not None and ss.enabled() and row.get("eligible") and "semantic" not in row:
+            row = None  # stored before the semantic layer existed: score it again so the page can show the announcements
         if row is not None:
             stage("cached")
             return row, True
@@ -288,9 +298,12 @@ def main():
     a.add_argument("--months", type=int, default=24)
     a.add_argument("--body-cap", type=int, default=15)
     a.add_argument("--financials")
+    a.add_argument("--semantic", action="store_true", help="also store the semantic signals (needs: pip install fastembed; downloads the encoder once)")
     a.add_argument("--check-features", metavar="SAMPLES_FEATURES_CSV",
                    help="parity check of the first --tickers entry against a temporal_mining samples_features.csv, then stop")
     x = a.parse_args()
+    if x.semantic:
+        os.environ["FINTRUST_SEMANTIC"] = "1"
     if not TARGET.match(x.target):
         a.error("--target must look like 2027Q1")
     bad = [t for t in x.tickers if not (t.isdigit() and 4 <= len(t) <= 6)]

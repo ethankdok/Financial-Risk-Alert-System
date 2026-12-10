@@ -117,6 +117,7 @@ bash deploy/user_first_cloud_run_release.sh promote --browser-verified
 | `FINTRUST_JOB_LIMIT`、`FINTRUST_JOB_WINDOW` | 網站 | 每位訪客新現場查詢次數與秒數，預設 6 次 600 秒 |
 | `FINTRUST_FORECAST_REQ_LIMIT` | 網站 | 每位訪客每分鐘預警請求數，預設 300 |
 | `FINTRUST_TRUSTED_PROXY_HOPS` | 網站 | 信任的代理層數，預設 1 |
+| `FINTRUST_SEMANTIC` | API | `1` 才會算「語意訊號」（各風險概念與公告標題的語意相似度）。`Dockerfile.fastapi` 預設為 1，並在建置時下載 `BAAI/bge-small-zh-v1.5`（約 95 MB），執行時不連 Hugging Face。模型載入失敗時記錄的 `semantic` 為空值，預警分數不受影響。語意訊號只用來說明，不進分數 |
 
 ## 尚未解決的事項
 
