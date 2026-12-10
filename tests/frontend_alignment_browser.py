@@ -26,7 +26,18 @@ def feature_fixture():
     rows=[dict(feature=k,value=None if i==2 else i+1,typical=None if i==3 else i+2,push=p,importance=1-i/20) for i,(k,p) in enumerate(zip(keys,pushes))]
     return list(reversed(rows))
 
+
+def semantic_fixture(empty=False):
+    labels=[("filing_correction","財報更正與重編","Restated or corrected filings"),("governance_change","治理異動","Governance changes"),("financing","融資活動","Financing"),("related_party","關係人交易","Related parties"),("credit_loss","信用損失","Credit losses"),("legal","訴訟裁罰","Legal disputes"),("inventory","存貨異常","Inventory"),("outlook","營運展望","Outlook")]
+    axes=[]
+    for i,(key,zh,en) in enumerate(labels):
+        n=5 if i==0 and not empty else 0
+        matches=[{"title":"公告本公司董事會決議"+("長標題"*30 if j==0 else str(j))+" <img src=x onerror=alert(1)>","published_at":"2026-11-26T15:51:56+08:00","source_url":"https://mops.twse.com.tw/mops/web/t05st01" if j==0 else None,"similarity":.844-j*.02} for j in range(3)] if n else []
+        axes.append(dict(axis=key,label_zh=zh,label_en=en,similarity_90=.612,similarity_365=None if i==7 else (.844 if n else .45),n_close=n,matches=matches))
+    return dict(model="BAAI/bge-small-zh-v1.5",threshold=.7,windows=[90,365],n_titles=143,axes=axes)
+
 row["headline"]["features"]=feature_fixture()
+row["semantic"]=semantic_fixture()
 card={"validation":"leave-one-industry-out","models":{"headline":{"metrics":{"macro_roc_auc":.881,"auc_ci95":[.791,.963]}}}}
 historical=[]
 export=os.getenv("FINTRUST_LAYOUT_EXPORT_DIR")
@@ -87,7 +98,7 @@ def main():
                 assert abs(b2["x"]-(b1["x"]+b1["width"])-padding)<=1,(width,"search gap")
                 assert abs(box["x"]+box["width"]-b2["x"]-b2["width"]-padding-1)<=1,(width,"right padding")
             geom=page.locator("#ft-disclosure-radar>details").evaluate_all("(els)=>els.map(e=>{let r=e.getBoundingClientRect(),s=e.querySelector('summary'),cs=getComputedStyle(s);return {x:r.x,w:r.width,p:parseFloat(cs.paddingLeft),right:parseFloat(cs.paddingRight)}})")
-            assert len(geom)==(4 if row["headline"].get("features") else 3),(width,geom)
+            assert len(geom)==(3+bool(row["headline"].get("features"))+bool(row.get("semantic"))),(width,geom)
             assert all(abs(g["x"]-geom[0]["x"])<=1 and abs(g["w"]-geom[0]["w"])<=1 and g["p"]>=16 and abs(g["p"]-g["right"])<=1 for g in geom),(width,geom)
             tracks=page.locator(".radar-driver .radar-track").evaluate_all("(els)=>els.map(e=>e.getBoundingClientRect().x)")
             assert max(tracks)-min(tracks)<=1,(width,tracks)
@@ -123,6 +134,27 @@ def main():
                 checks["feature_columns"]=geometry[0]
                 capture_section(".radar-feature-details","features-all")
                 details.locator("summary").click()
+            semantic=page.locator(".radar-semantic")
+            if semantic.count():
+                assert semantic.get_attribute("open") is None
+                semantic.locator("summary").click()
+                assert semantic.locator(".radar-semantic-row").count()==8
+                assert semantic.locator(".radar-semantic-value").last.inner_text()=="—"
+                button=semantic.locator(".radar-semantic-toggle").first
+                button.focus();page.keyboard.press("Enter")
+                assert button.get_attribute("aria-expanded")=="true"
+                assert semantic.locator(".radar-semantic-match").count()==3
+                link=semantic.locator(".radar-semantic-match a")
+                assert link.count()==1 and link.get_attribute("href")=="https://mops.twse.com.tw/mops/web/t05st01"
+                assert link.get_attribute("target")=="_blank" and link.get_attribute("rel")=="noopener noreferrer"
+                assert semantic.locator(".radar-semantic-more").inner_text()=="另有 2 則"
+                assert semantic.locator(".radar-semantic-match img").count()==0
+                assert semantic.locator(".radar-semantic-mark").first.evaluate("(e)=>e.style.left")=="70%"
+                assert semantic.locator(".radar-semantic-bar").first.evaluate("(e)=>e.style.width")=="84.4%"
+                checks["semantic"]=no_overflow("semantic")
+                capture_section(".radar-semantic","semantic")
+                page.keyboard.press("Space");assert button.get_attribute("aria-expanded")=="false"
+                semantic.locator("summary").click()
             for summary in page.locator("#ft-disclosure-radar>details>summary").all():summary.click()
             nested=page.locator("#ft-disclosure-radar details details>summary")
             if nested.count():nested.first.click()
@@ -152,6 +184,13 @@ def main():
                 assert page.locator(".radar-feature-head").all_text_contents()==["FeatureThis companyTypicalEffect"]
                 assert page.get_by_text("Only meaningful effects",exact=True).count()==1
                 checks["feature_en"]=no_overflow("feature_en")
+            if page.locator(".radar-semantic").count():
+                semantic=page.locator(".radar-semantic")
+                semantic.locator("summary").click()
+                assert semantic.locator("summary").inner_text()=="Semantic signals"
+                assert semantic.locator(".radar-semantic-label").first.inner_text()=="Restated or corrected filings"
+                assert semantic.get_by_text("No close disclosures",exact=True).count()==7
+                checks["semantic_en"]=no_overflow("semantic_en")
             page.screenshot(path=str(OUT/f"{width}-forecast-en.png"),full_page=True,animations="disabled")
             assert not errors,errors
             checks["page_errors"]=errors

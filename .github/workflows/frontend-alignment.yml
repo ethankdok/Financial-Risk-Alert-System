@@ -1,7 +1,7 @@
 name: Frontend responsive alignment
 on:
   push:
-    branches: [feature/fintrust-forecast-integration-20261210]
+    branches: [feature/fintrust-forecast-integration-20261210, validation/fintrust-semantic-ui-20261210]
 permissions:
   contents: read
 jobs:

@@ -90,3 +90,44 @@
  .ft-app .radar-feature-footer{align-items:stretch;flex-direction:column;gap:10px}
  .ft-app .radar-feature-toggle{width:100%}
 }
+
+/* Semantic similarity is explanatory, not a warning level. */
+.ft-app .radar-semantic-note,.ft-app .radar-semantic-empty{margin:0 0 16px;font-size:13px;line-height:1.8}
+.ft-app .radar-semantic-legend{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ft-soft);margin-bottom:12px}
+.ft-app .radar-semantic-legend-mark{height:13px;border-left:1px solid #52646e}
+.ft-app .radar-semantic-entry{padding:14px 0;border-bottom:1px solid var(--ft-line);min-width:0}
+.ft-app .radar-semantic-entry:last-child{border-bottom:0}
+.ft-app .radar-semantic-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.25fr) minmax(0,.8fr);align-items:center;gap:16px;min-width:0}
+.ft-app .radar-semantic-label{font-size:14px;font-weight:600;line-height:1.55;overflow-wrap:anywhere;min-width:0}
+.ft-app .radar-semantic-measure{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:10px;align-items:center;min-width:0}
+.ft-app .radar-semantic-track{position:relative;height:9px;background:#e8edef;border-radius:5px;min-width:0}
+.ft-app .radar-semantic-bar{display:block;height:100%;background:#a8bcc6;border-radius:5px}
+.ft-app .radar-semantic-bar.is-close{background:#58788a}
+.ft-app .radar-semantic-mark{position:absolute;top:-3px;bottom:-3px;width:1px;background:#52646e;transform:translateX(-.5px)}
+.ft-app .radar-semantic-value{grid-column:2;font-variant-numeric:tabular-nums;text-align:right;font-size:13px}
+.ft-app .radar-semantic-tail{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.ft-app .radar-semantic-toggle{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:6px 0;color:var(--ft-ink);font:inherit;font-size:13px;cursor:pointer;text-align:left;min-height:32px}
+.ft-app .radar-semantic-toggle:focus-visible{outline:2px solid var(--ft-blue2);outline-offset:4px;border-radius:3px}
+.ft-app .radar-semantic-chevron{display:inline-block;transition:transform .15s}
+.ft-app .radar-semantic-toggle[aria-expanded=true] .radar-semantic-chevron{transform:rotate(180deg)}
+.ft-app .radar-semantic-none,.ft-app .radar-semantic-more{font-size:12px;color:var(--ft-soft);overflow-wrap:anywhere}
+.ft-app .radar-semantic-matches{margin-top:12px;padding:4px 14px;background:#f4f7f8;border-radius:8px;min-width:0}
+.ft-app .radar-semantic-matches[hidden]{display:none!important}
+.ft-app .radar-semantic-match{padding:11px 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 14px;border-bottom:1px solid var(--ft-line);min-width:0}
+.ft-app .radar-semantic-match:last-child{border-bottom:0}
+.ft-app .radar-semantic-title{flex:0 0 100%;font-size:13px;line-height:1.7;overflow-wrap:anywhere;min-width:0}
+.ft-app .radar-semantic-match time,.ft-app .radar-semantic-match a{font-size:12px;overflow-wrap:anywhere}
+.ft-app .radar-semantic-match time{color:var(--ft-soft)}
+.ft-app .radar-feature-missing{margin-top:16px}
+.ft-app .radar-feature-missing summary{font-size:13px;cursor:pointer;color:var(--ft-soft);overflow-wrap:anywhere}
+.ft-app .radar-feature-missing-list{padding:8px 0 0 20px;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.ft-app .radar-feature-explanation{display:block;font-size:11px;font-weight:400;line-height:1.45;margin-top:4px;color:var(--ft-soft)}
+.ft-app .radar-source-year{font-size:14px;margin:14px 0 4px;display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;overflow-wrap:anywhere}
+.ft-app .radar-source-year a{font-size:12px;font-weight:400}
+@media(max-width:600px){
+ .ft-app .radar-semantic-row{grid-template-columns:minmax(0,1fr);gap:8px}
+ .ft-app .radar-semantic-entry{padding:14px 0}
+ .ft-app .radar-semantic-tail{min-height:22px}
+ .ft-app .radar-semantic-matches{padding-inline:10px}
+}
+@media(prefers-reduced-motion:reduce){.ft-app .radar-semantic-chevron{transition:none}}
